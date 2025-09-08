@@ -1,0 +1,161 @@
+{% extends 'telegram_webapp/base.html' %}
+{% load static %}
+
+{% block title %}Настройки автообновления{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h4>⚙️ Настройки автообновления</h4>
+                </div>
+                <div class="card-body">
+                    <div class="mb-4">
+                        <h6>Интервал обновления</h6>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="interval" id="interval3" value="3000" checked>
+                            <label class="form-check-label" for="interval3">
+                                3 секунды (быстрое обновление)
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="interval" id="interval4" value="4000">
+                            <label class="form-check-label" for="interval4">
+                                4 секунды (рекомендуется)
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="interval" id="interval5" value="5000">
+                            <label class="form-check-label" for="interval5">
+                                5 секунд (экономично)
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <h6>Статус автообновления</h6>
+                        <div class="alert alert-info" id="status-info">
+                            <strong>Статус:</strong> <span id="status-text">Загрузка...</span><br>
+                            <strong>Интервал:</strong> <span id="interval-text">-</span><br>
+                            <strong>Последнее обновление:</strong> <span id="last-update">-</span>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <h6>Управление</h6>
+                        <button class="btn btn-success me-2" id="enable-btn">
+                            <i class="fas fa-play"></i> Включить
+                        </button>
+                        <button class="btn btn-warning me-2" id="disable-btn">
+                            <i class="fas fa-pause"></i> Остановить
+                        </button>
+                        <button class="btn btn-primary" id="test-btn">
+                            <i class="fas fa-sync"></i> Тест обновления
+                        </button>
+                    </div>
+
+                    <div class="mb-4">
+                        <h6>Информация</h6>
+                        <div class="alert alert-warning">
+                            <small>
+                                <strong>⚠️ Внимание:</strong> Автообновление каждые 3-5 секунд может увеличить нагрузку на сервер. 
+                                Рекомендуется использовать интервал 4-5 секунд для оптимальной производительности.
+                            </small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-3">
+                <a href="javascript:history.back()" class="btn btn-secondary">
+                    <i class="fas fa-arrow-left"></i> Назад
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const user_id = '{{ user_id }}';
+    
+    // Инициализация элементов управления
+    const intervalInputs = document.querySelectorAll('input[name="interval"]');
+    const enableBtn = document.getElementById('enable-btn');
+    const disableBtn = document.getElementById('disable-btn');
+    const testBtn = document.getElementById('test-btn');
+    const statusText = document.getElementById('status-text');
+    const intervalText = document.getElementById('interval-text');
+    const lastUpdate = document.getElementById('last-update');
+
+    // Функция обновления статуса
+    function updateStatus() {
+        if (window.autoRefresh) {
+            const status = window.autoRefresh.getStatus();
+            
+            statusText.textContent = status.enabled ? 'Включено' : 'Остановлено';
+            statusText.className = status.enabled ? 'text-success' : 'text-danger';
+            
+            intervalText.textContent = (status.interval / 1000) + ' сек';
+            
+            if (status.lastUpdate) {
+                const date = new Date(status.lastUpdate.timestamp);
+                lastUpdate.textContent = date.toLocaleString('ru-RU');
+            } else {
+                lastUpdate.textContent = 'Нет данных';
+            }
+        }
+    }
+
+    // Обработчик изменения интервала
+    intervalInputs.forEach(input => {
+        input.addEventListener('change', function() {
+            if (window.autoRefresh) {
+                const interval = parseInt(this.value);
+                window.autoRefresh.setInterval(interval);
+                updateStatus();
+                
+                // Показываем уведомление
+                if (window.TelegramWebApp && window.TelegramWebApp.showNotification) {
+                    window.TelegramWebApp.showNotification(`Интервал обновления изменен на ${interval/1000} секунд`);
+                }
+            }
+        });
+    });
+
+    // Обработчик включения автообновления
+    enableBtn.addEventListener('click', function() {
+        if (window.autoRefresh) {
+            window.autoRefresh.enable();
+            updateStatus();
+        }
+    });
+
+    // Обработчик остановки автообновления
+    disableBtn.addEventListener('click', function() {
+        if (window.autoRefresh) {
+            window.autoRefresh.disable();
+            updateStatus();
+        }
+    });
+
+    // Обработчик тестового обновления
+    testBtn.addEventListener('click', function() {
+        if (window.autoRefresh) {
+            window.autoRefresh.performUpdate();
+            updateStatus();
+        }
+    });
+
+    // Обновляем статус каждые 2 секунды
+    setInterval(updateStatus, 2000);
+    
+    // Первоначальное обновление статуса
+    updateStatus();
+});
+</script>
+{% endblock %} 

@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Движение товаров по складам</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      margin: 0;
+      background-color: var(--tg-theme-bg-color, #f5f5f5);
+      color: var(--tg-theme-text-color, #222);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+    }
+
+    .loading-spinner {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border: 3px solid #f3f3f3;
+      border-top: 3px solid #3478f6;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+      margin-right: 12px;
+    }
+
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    .card {
+      background-color: white;
+      border-radius: 14px;
+      padding: 16px;
+      margin: 12px 16px;
+      color: #111;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 12px rgba(0,0,0,0.15);
+    }
+
+    .chart-container {
+      flex: 0 0 120px;
+      height: 80px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+      border-radius: 12px;
+      border: 1px solid #dee2e6;
+    }
+
+    .chart-container .icon {
+      font-size: 32px;
+      margin-bottom: 8px;
+    }
+
+    .chart-container .text {
+      font-size: 12px;
+      font-weight: 600;
+      color: #495057;
+      text-align: center;
+    }
+
+    .info {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .info div {
+      font-size: 14px;
+      color: #666;
+    }
+
+    .info .blue {
+      color: #3478f6;
+      font-weight: 600;
+    }
+
+    .info .green {
+      color: #39aa00;
+      font-weight: 600;
+    }
+
+    .warehouse-name {
+      font-size: 16px;
+      font-weight: 600;
+      color: #111;
+      margin: 0;
+    }
+
+    .no-data {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+      background-color: white;
+      margin: 12px 16px;
+      border-radius: 14px;
+    }
+
+    .error-message {
+      text-align: center;
+      padding: 40px;
+      color: #e74c3c;
+      background-color: white;
+      margin: 12px 16px;
+      border-radius: 14px;
+      border: 1px solid #e74c3c;
+    }
+
+    .retry-button {
+      background-color: #3478f6;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 16px;
+      transition: background-color 0.2s;
+    }
+
+    .retry-button:hover {
+      background-color: #2961d6;
+    }
+
+    .retry-button:active {
+      background-color: #1e4bb8;
+    }
+
+    @media (max-width: 768px) {
+      .card {
+        margin: 8px;
+        padding: 12px;
+        gap: 12px;
+      }
+
+      .chart-container {
+        flex: 0 0 100px;
+        height: 70px;
+      }
+
+      .warehouse-name {
+        font-size: 14px;
+      }
+
+      .info div {
+        font-size: 12px;
+      }
+
+      .info {
+        gap: 6px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .card {
+        flex-direction: column;
+        align-items: stretch;
+        text-align: center;
+      }
+
+      .chart-container {
+        flex: none;
+        align-self: center;
+        width: 100px;
+        height: 70px;
+      }
+
+      .info {
+        align-items: center;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="cardsContainer">
+    <div class="loading">
+      <div class="loading-spinner"></div>
+      Загрузка данных движения товаров...
+    </div>
+  </div>
+                    
+  <script>
+    const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+    if (tg && tg.ready) tg.ready();
+
+    // userId из Telegram, URL или server-side контекста
+    let userId = null;
+    if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+      userId = tg.initDataUnsafe.user.id;
+    } else {
+      const urlParams = new URLSearchParams(window.location.search);
+      userId = urlParams.get('user_id') || '{{ user_id|default:"" }}';
+    }
+
+    // Загрузка данных движения товаров
+    async function loadQuotasData() {
+      try {
+        console.log('🚀 Начинаем загрузку данных квот...');
+        
+        // Показываем индикатор загрузки
+        showLoading();
+        
+        const base = '/webapp/api/quotas/';
+        const url = userId ? `${base}?user_id=${userId}` : base;
+        console.log('🔍 URL запроса:', url);
+        console.log('🔍 userId:', userId);
+        
+        const response = await fetch(url);
+        console.log('📡 Ответ API:', response.status, response.statusText);
+        console.log('📡 Headers:', Object.fromEntries(response.headers.entries()));
+        
+        if (!response.ok) {
+          const errorText = await response.text();
+          console.error('❌ HTTP ошибка:', errorText);
+          throw new Error(`HTTP ${response.status}: ${response.statusText}. ${errorText}`);
+        }
+        
+        const data = await response.json();
+        console.log('📊 Полученные данные:', data);
+        console.log('📊 Тип данных:', typeof data);
+        console.log('📊 Ключи в данных:', Object.keys(data));
+        
+        if (data.error) {
+          console.error('❌ API вернул ошибку:', data.error);
+          throw new Error(data.error);
+        }
+        
+        if (data.warehouses && Array.isArray(data.warehouses) && data.warehouses.length > 0) {
+          console.log(`✅ Найдено ${data.warehouses.length} складов`);
+          renderCards(data.warehouses);
+        } else {
+          console.log('⚠️ Нет данных о складах:', data.warehouses);
+          showNoData('Нет данных о движении товаров по складам');
+        }
+      } catch (error) {
+        console.error('❌ Ошибка загрузки данных квот:', error);
+        console.error('❌ Stack trace:', error.stack);
+        showError(`Ошибка загрузки данных: ${error.message}`);
+      }
+    }
+
+    // Отображение карточек складов
+    function renderCards(warehouses) {
+      console.log('🎨 Начинаем отрисовку карточек для', warehouses.length, 'складов');
+      
+      const container = document.getElementById("cardsContainer");
+      container.innerHTML = '';
+
+      warehouses.forEach((item, index) => {
+        console.log(`🎨 Отрисовка склада ${index + 1}:`, item.name);
+        
+        const card = document.createElement("div");
+        card.className = "card";
+
+        const totalMovement = item.toWarehouse + item.fromWarehouse;
+        const movementText = totalMovement > 0 ? `${totalMovement} поставок` : 'Нет поставок';
+        
+        card.innerHTML = `
+          <div class="chart-container">
+            <div class="icon">📦</div>
+            <div class="text">${movementText}</div>
+          </div>
+          <div class="info">
+            <div><span class="blue">${item.toWarehouse} →</span> на склад</div>
+            <div class="warehouse-name">${item.name}</div>
+            <div><span class="green">${item.fromWarehouse} ←</span> со склада</div>
+          </div>
+        `;
+
+        container.appendChild(card);
+      });
+      
+      console.log(`✅ Отрисовка завершена. Создано ${warehouses.length} карточек`);
+    }
+
+    // Показать состояние загрузки
+    function showLoading() {
+      const container = document.getElementById("cardsContainer");
+      container.innerHTML = `
+        <div class="loading">
+          <div class="loading-spinner"></div>
+          Загрузка данных движения товаров...
+        </div>
+      `;
+    }
+
+    // Показать сообщение об отсутствии данных
+    function showNoData(message = 'Нет данных о движении товаров') {
+      const container = document.getElementById("cardsContainer");
+      container.innerHTML = `<div class="no-data">${message}</div>`;
+    }
+
+    // Показать ошибку
+    function showError(message = 'Ошибка загрузки данных') {
+      const container = document.getElementById("cardsContainer");
+      container.innerHTML = `
+        <div class="error-message">
+          ❌ ${message}
+          <br>
+          <button class="retry-button" onclick="loadQuotasData()">Повторить загрузку</button>
+        </div>
+      `;
+    }
+
+    // Инициализация
+    document.addEventListener('DOMContentLoaded', () => {
+      console.log('🚀 Инициализация страницы квот, userId:', userId);
+      loadQuotasData();
+    });
+  </script>
+
+</body>
+</html> 

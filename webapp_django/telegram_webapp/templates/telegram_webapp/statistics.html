@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Статистика Бронирований</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: var(--tg-theme-bg-color, #f5f5f5);
+      color: var(--tg-theme-text-color, #000);
+      margin: 0;
+      padding: 10px;
+    }
+
+    h2 {
+      text-align: center;
+    }
+
+    .calendar {
+      text-align: center;
+      margin-bottom: 15px;
+    }
+
+    input[type="date"] {
+      padding: 8px;
+      font-size: 16px;
+      width: 80%;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+    }
+
+    .stats-container {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 8px;
+      padding: 15px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .card h3 {
+      margin-bottom: 8px;
+      color: #333;
+    }
+
+    .type-title {
+      font-weight: bold;
+      margin-top: 10px;
+      color: #444;
+    }
+
+    .entry {
+      font-family: monospace;
+      font-size: 14px;
+      color: #222;
+    }
+
+    .tg-header {
+      margin-bottom: 10px;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+    }
+
+    .total-bookings {
+      background-color: #e3f2fd;
+      padding: 10px;
+      border-radius: 5px;
+      margin-bottom: 10px;
+      font-weight: bold;
+      color: #1565c0;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="tg-header">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+      <h2 style="margin: 0;">Статистика на <span id="selected-date"></span></h2>
+      <button onclick="goBack()" style="background: none; border: none; color: var(--tg-theme-text-color, #000); cursor: pointer; font-size: 16px;">← Назад</button>
+    </div>
+    <div class="calendar">
+      <input type="date" id="datePicker">
+    </div>
+  </div>
+                    
+  <div id="totalBookings" class="total-bookings" style="display: none;"></div>
+
+  <div class="stats-container" id="statsContainer">
+    <div class="loading">Загрузка статистики...</div>
+                    </div>
+                    
+  <script>
+    const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+    if (tg && tg.ready) tg.ready();  // Готовность WebApp
+
+    // Определяем userId (из Telegram или из server-side контекста/URL)
+    let userId = null;
+    if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+      userId = tg.initDataUnsafe.user.id;
+    } else {
+      const urlParams = new URLSearchParams(window.location.search);
+      userId = urlParams.get('user_id') || '{{ user_id|default:"" }}';
+    }
+
+    const datePicker = document.getElementById('datePicker');
+    const selectedDateSpan = document.getElementById('selected-date');
+    const statsContainer = document.getElementById('statsContainer');
+    const totalBookingsDiv = document.getElementById('totalBookings');
+
+    // Устанавливаем сегодняшнюю дату по умолчанию
+    const today = new Date().toISOString().split('T')[0];
+    datePicker.value = today;
+
+    function formatDate(input) {
+      const [yyyy, mm, dd] = input.split("-");
+      return `${dd}.${mm}.${yyyy}`;
+    }
+
+    async function loadStatistics(dateStr) {
+      statsContainer.innerHTML = '<div class="loading">Загрузка статистики...</div>';
+      totalBookingsDiv.style.display = 'none';
+      selectedDateSpan.textContent = formatDate(dateStr);
+
+      try {
+        const url = userId ? `/webapp/api/statistics-by-date/?date=${dateStr}&user_id=${userId}` : `/webapp/api/statistics-by-date/?date=${dateStr}`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.warehouses && Object.keys(data.warehouses).length > 0) {
+          displayStatistics(data);
+        } else {
+          statsContainer.innerHTML = '<div class="loading">Нет данных за выбранную дату</div>';
+        }
+      } catch (error) {
+        console.error('Ошибка загрузки статистики:', error);
+        statsContainer.innerHTML = '<div class="loading">Ошибка загрузки данных</div>';
+      }
+    }
+
+    function displayStatistics(data) {
+      // Показываем общее количество бронирований
+      if (data.total_bookings > 0) {
+        totalBookingsDiv.textContent = `Всего выполнено бронирований: ${data.total_bookings}`;
+        totalBookingsDiv.style.display = 'block';
+      }
+
+      let html = '';
+      
+      for (const [warehouse, warehouseData] of Object.entries(data.warehouses)) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        
+        const title = document.createElement('h3');
+        title.textContent = `${warehouse} (${warehouseData.total})`;
+        card.appendChild(title);
+
+        for (const [type, typeData] of Object.entries(warehouseData)) {
+          if (type === 'total') continue;
+
+          const typeTitle = document.createElement('div');
+          typeTitle.className = 'type-title';
+          typeTitle.textContent = type;
+          card.appendChild(typeTitle);
+
+          for (const [entryDate, values] of Object.entries(typeData)) {
+            for (const [coeff, qty] of Object.entries(values)) {
+              const entry = document.createElement('div');
+              entry.className = 'entry';
+              entry.textContent = `${entryDate} ${coeff} ${qty}`;
+              card.appendChild(entry);
+            }
+          }
+        }
+
+        statsContainer.appendChild(card);
+      }
+      
+      if (html === '') {
+        statsContainer.innerHTML = '';
+      }
+    }
+
+    datePicker.addEventListener('change', (e) => {
+      loadStatistics(e.target.value);
+    });
+
+    // Загружаем статистику при загрузке страницы
+    document.addEventListener('DOMContentLoaded', () => {
+      loadStatistics(today);
+    });
+
+    // Функция для возврата на главную страницу
+    function goBack() {
+      if (userId) {
+        window.location.href = `/webapp/?user_id=${userId}`;
+      } else {
+        window.location.href = '/webapp/';
+      }
+    }
+
+    // Делаем функцию глобальной
+    window.goBack = goBack;
+  </script>
+</body>
+</html> 

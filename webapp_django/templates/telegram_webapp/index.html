@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>Главная</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      margin: 0;
+      background-color: var(--tg-theme-bg-color, #f2f3f7);
+      color: var(--tg-theme-text-color, #111);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    .container {
+      max-width: 600px;
+      margin: auto;
+      padding: 16px;
+    }
+
+    .top-cards {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .card {
+      flex: 1;
+      background: #fff;
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    }
+
+    .card h2 {
+      margin: 0;
+      font-size: 24px;
+      color: var(--tg-theme-text-color, #000);
+    }
+    
+    .card p {
+      margin: 5px 0 0;
+      font-size: 14px;
+      color: var(--tg-theme-hint-color, #999);
+    }
+
+    .menu {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .menu-item {
+      background: #fff;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 15px;
+      color: #111;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+      cursor: pointer;
+      transition: background 0.2s;
+      text-decoration: none;
+    }
+
+    .menu-item:hover {
+      background: #f4f4f4;
+    }
+
+    .menu-item span {
+      font-size: 20px;
+      color: #555;
+      display: inline-block;
+      width: 24px;
+      text-align: center;
+      margin-right: 8px;
+      font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Android Emoji", "EmojiSymbols", "EmojiOne Mozilla", "Twemoji Mozilla", "Segoe UI Symbol", Arial, sans-serif;
+    }
+
+    @media (max-width: 768px) {
+      .container {
+        padding: 12px;
+      }
+
+      .top-cards {
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+
+      .card {
+        padding: 10px;
+      }
+
+      .card h2 {
+        font-size: 18px;
+      }
+
+      .menu {
+        gap: 8px;
+      }
+
+      .menu-item {
+        padding: 10px 12px;
+        font-size: 14px;
+      }
+
+      .menu-item span {
+        font-size: 18px;
+        width: 20px;
+        margin-right: 6px;
+        font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Android Emoji", "EmojiSymbols", "EmojiOne Mozilla", "Twemoji Mozilla", "Segoe UI Symbol", Arial, sans-serif;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-cards">
+      <div class="card">
+        <h2 id="balance">{{ balance|default:"0" }}</h2>
+        <p>Баланс перемещений</p>
+      </div>
+      <div class="card">
+        <h2 id="subscription-status">{{ subscription_status|default:"Нет данных" }}</h2>
+        <p>Статус подписки</p>
+      </div>
+    </div>
+
+    <div class="menu">
+      <div class="menu-item" data-action="requests">
+        <span>📋</span>
+        Список запросов на перемещение
+      </div>
+      <div class="menu-item" data-action="create">
+        <span>➕</span>
+        Создать запрос
+      </div>
+      <div class="menu-item" data-action="payment">
+        <span>💳</span>
+        Оплата
+      </div>
+      <div class="menu-item" data-action="history">
+        <span>📜</span>
+        История оплат
+      </div>
+      <div class="menu-item" data-action="quotas">
+        <span>📊</span>
+        Текущие квоты
+      </div>
+      <div class="menu-item" data-action="redistribution">
+        <span>📈</span>
+        Статистика перемещений
+      </div>
+      <div class="menu-item" data-action="statistics">
+        <span>📅</span>
+        Статистика бронирований
+      </div>
+      <div class="menu-item" data-action="analytics">
+        <span>🔍</span>
+        Аналитика слотов
+      </div>
+    </div>
+  </div>
+
+      <script>
+      // Проверяем, загружена ли страница в Telegram WebApp
+      let tg = null;
+      let isTelegramWebApp = false;
+      
+      try {
+        tg = window.Telegram.WebApp;
+        tg.ready();
+        isTelegramWebApp = true;
+        console.log('✅ Страница загружена в Telegram WebApp');
+      } catch (error) {
+        console.log('⚠️ Страница загружена в обычном браузере');
+        isTelegramWebApp = false;
+      }
+
+    // Получаем user_id из Telegram WebApp
+    let userId = null;
+    
+    // Пытаемся получить user_id разными способами
+    if (isTelegramWebApp && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+      userId = tg.initDataUnsafe.user.id;
+      console.log('✅ User ID получен из Telegram WebApp:', userId);
+    } else {
+      const urlParams = new URLSearchParams(window.location.search);
+      userId = urlParams.get('user_id');
+      if (userId) {
+        console.log('✅ User ID получен из URL параметра:', userId);
+      } else {
+        // Пытаемся получить из server-side контекста
+        userId = '{{ user_id|default:"" }}';
+        if (userId) {
+          console.log('✅ User ID получен из server-side контекста:', userId);
+        } else {
+          console.warn('⚠️ User ID не найден ни одним способом');
+        }
+      }
+    }
+
+    // Создание нового запроса - переброс в главное меню бота
+    function createRequest() {
+      try {
+        if (isTelegramWebApp && tg && tg.close) {
+          console.log('🚀 Закрываем WebApp и возвращаемся в бота');
+          tg.close();
+        } else {
+          console.log('🚀 Перенаправляем в бота для создания запроса');
+          // Если не в Telegram WebApp, перенаправляем в бота
+          const botUrl = `https://t.me/timeslots_wb_bot?start=create_request`;
+          window.open(botUrl, '_blank');
+        }
+      } catch (error) {
+        console.error('❌ Ошибка при создании запроса:', error);
+        alert('Ошибка при создании запроса');
+      }
+    }
+
+    // Открытие платежей
+    function openPayment() {
+      try {
+        if (isTelegramWebApp && tg && tg.MainButton) {
+          console.log('💳 Открываем платежи через Telegram WebApp');
+          tg.MainButton.text = "Перейти к оплате";
+          tg.MainButton.show();
+          tg.MainButton.onClick(() => {
+            if (tg.sendData) {
+              tg.sendData(JSON.stringify({
+                action: 'open_payment',
+                source: 'webapp',
+                user_id: userId
+              }));
+            }
+          });
+        } else {
+          console.log('💳 Перенаправляем в бота для оплаты');
+          // Если не в Telegram WebApp, перенаправляем в бота
+          const botUrl = `https://t.me/timeslots_wb_bot?start=payment`;
+          window.open(botUrl, '_blank');
+        }
+      } catch (error) {
+        console.error('❌ Ошибка при открытии платежей:', error);
+        // Fallback - перенаправляем в бота
+        const botUrl = `https://t.me/timeslots_wb_bot?start=payment`;
+        window.open(botUrl, '_blank');
+      }
+    }
+
+    // История платежей - показ модального окна с данными из БД
+    async function showPaymentHistory() {
+      try {
+        if (!userId) {
+          console.warn('⚠️ User ID не найден для истории платежей');
+          alert('Не удалось определить пользователя');
+          return;
+        }
+
+        console.log('📜 Загружаем историю платежей для пользователя:', userId);
+        
+        const response = await fetch(`/webapp/api/payment-history/?user_id=${userId}`);
+        console.log('📜 Ответ от API:', response.status, response.statusText);
+        
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const data = await response.json();
+        console.log('📜 Данные о платежах:', data);
+        
+        if (data.payments && data.payments.length > 0) {
+          console.log('📜 Показываем модальное окно с', data.payments.length, 'платежами');
+          showPaymentModal(data.payments);
+        } else {
+          console.log('📜 История платежей пуста');
+          if (isTelegramWebApp && tg && tg.showAlert) {
+            tg.showAlert('История платежей пуста');
+          } else {
+            alert('История платежей пуста');
+          }
+        }
+      } catch (error) {
+        console.error('❌ Ошибка загрузки истории платежей:', error);
+        
+        // Fallback - перенаправляем в бота
+        if (isTelegramWebApp && tg && tg.showAlert) {
+          tg.showAlert('Ошибка загрузки истории платежей. Перенаправляем в бота.');
+        } else {
+          alert('Ошибка загрузки истории платежей. Перенаправляем в бота.');
+        }
+        
+        // Перенаправляем в бота для просмотра истории
+        const botUrl = `https://t.me/timeslots_wb_bot?start=payment_history`;
+        window.open(botUrl, '_blank');
+      }
+    }
+
+    // Показ модального окна с историей платежей
+    function showPaymentModal(payments) {
+      console.log('📱 Создаем модальное окно для', payments.length, 'платежей');
+      
+      const modal = document.createElement('div');
+      modal.style.cssText = `
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0,0,0,0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1000;
+      `;
+
+      const modalContent = document.createElement('div');
+      modalContent.style.cssText = `
+        background: white;
+        border-radius: 12px;
+        padding: 20px;
+        max-width: 90%;
+        max-height: 80%;
+        overflow-y: auto;
+      `;
+
+      let html = '<h3 style="margin: 0 0 15px 0;">История оплат</h3>';
+      
+      payments.forEach(payment => {
+        const statusColor = payment.status === 'paid' ? '#2b8a3e' : 
+                           payment.status === 'failed' ? '#d63384' : '#f59e0b';
+        const statusText = payment.status === 'paid' ? 'Оплачено' : 
+                          payment.status === 'failed' ? 'Не удалось' : 'В обработке';
+        
+        html += `
+          <div style="border-bottom: 1px solid #eee; padding: 10px 0;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <div style="font-weight: bold;">${payment.service_type}</div>
+                <div style="font-size: 12px; color: #666;">${formatDate(payment.date)}</div>
+              </div>
+              <div style="text-align: right;">
+                <div style="font-weight: bold;">${payment.amount} ₽</div>
+                <div style="font-size: 12px; color: ${statusColor};">${statusText}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      });
+
+      html += '<button onclick="this.closest(\'.modal\').remove()" style="margin-top: 15px; padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 6px; cursor: pointer;">Закрыть</button>';
+      
+      modalContent.innerHTML = html;
+      modal.className = 'modal';
+      modal.appendChild(modalContent);
+      document.body.appendChild(modal);
+      
+      console.log('📱 Модальное окно создано и добавлено в DOM');
+
+      // Закрытие по клику вне модального окна
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) {
+          console.log('📱 Закрываем модальное окно по клику вне');
+          modal.remove();
+        }
+      });
+      
+      // Закрытие по Escape
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+          console.log('📱 Закрываем модальное окно по Escape');
+          modal.remove();
+        }
+      });
+    }
+
+    // Форматирование даты
+    function formatDate(dateString) {
+      const date = new Date(dateString);
+      return date.toLocaleString('ru-RU', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+
+    // Делаем функции глобальными для onclick
+    window.createRequest = createRequest;
+    window.openPayment = openPayment;
+    window.showPaymentHistory = showPaymentHistory;
+
+    // Функции навигации
+    function navigateToRequests() {
+      console.log('🚀 navigateToRequests вызвана, userId:', userId);
+      const cacheBuster = `&v=${Date.now()}`;
+      if (userId) {
+        const url = `/webapp/requests/?user_id=${userId}${cacheBuster}`;
+        console.log('🔗 Переходим по URL:', url);
+        window.location.href = url;
+      } else {
+        console.log('🔗 Переходим по URL: /webapp/requests/');
+        window.location.href = '/webapp/requests/';
+      }
+    }
+
+    function navigateToQuotas() {
+      if (userId) {
+        window.location.href = `/webapp/quotas/?user_id=${userId}`;
+      } else {
+        window.location.href = '/webapp/quotas/';
+      }
+    }
+
+    function navigateToRedistribution() {
+      if (userId) {
+        window.location.href = `/webapp/redistribution/?user_id=${userId}`;
+      } else {
+        window.location.href = '/webapp/redistribution/';
+      }
+    }
+
+    function navigateToStatistics() {
+      if (userId) {
+        window.location.href = `/webapp/statistics/?user_id=${userId}`;
+      } else {
+        window.location.href = '/webapp/statistics/';
+      }
+    }
+
+    function navigateToAnalytics() {
+      if (userId) {
+        window.location.href = `/webapp/analytics/?user_id=${userId}`;
+      } else {
+        window.location.href = '/webapp/analytics/';
+      }
+    }
+
+    // Делаем функции навигации глобальными
+    window.navigateToRequests = navigateToRequests;
+    window.navigateToQuotas = navigateToQuotas;
+    window.navigateToRedistribution = navigateToRedistribution;
+    window.navigateToStatistics = navigateToStatistics;
+    window.navigateToAnalytics = navigateToAnalytics;
+    
+    // Проверяем, что все функции определены
+    console.log('🔍 Проверка функций:');
+    console.log('navigateToRequests:', typeof navigateToRequests);
+    console.log('navigateToQuotas:', typeof navigateToQuotas);
+    console.log('navigateToRedistribution:', typeof navigateToRedistribution);
+    console.log('navigateToStatistics:', typeof navigateToStatistics);
+    console.log('navigateToAnalytics:', typeof navigateToAnalytics);
+
+    // Инициализация
+    document.addEventListener('DOMContentLoaded', () => {
+      console.log('🚀 DOM загружен, добавляем обработчики кликов');
+      
+      // Обработчик кликов по меню
+      const menuItems = document.querySelectorAll('.menu-item');
+      console.log(`🔍 Найдено ${menuItems.length} элементов меню`);
+      
+      // Проверяем каждый элемент
+      menuItems.forEach((item, index) => {
+        console.log(`🔍 Элемент ${index}:`, item);
+        console.log(`🔍 Элемент ${index} HTML:`, item.outerHTML);
+        
+        const action = item.dataset.action;
+        console.log(`🔍 Элемент ${index}: action = ${action}`);
+        
+        // Проверяем, что элемент кликабельный
+        item.style.cursor = 'pointer';
+        console.log(`🔍 Элемент ${index}: cursor установлен`);
+        
+        item.addEventListener('click', function(e) {
+          console.log(`🖱️ Клик по элементу с action: ${action}`);
+          console.log(`🖱️ Event:`, e);
+          console.log(`🖱️ Target:`, e.target);
+          
+          // Предотвращаем всплытие события
+          e.preventDefault();
+          e.stopPropagation();
+          
+          switch (action) {
+            case 'requests':
+              console.log('📋 Переходим к запросам');
+              navigateToRequests();
+              break;
+            case 'create':
+              console.log('➕ Создаем запрос');
+              createRequest();
+              break;
+            case 'payment':
+              console.log('💳 Открываем платежи');
+              openPayment();
+              break;
+            case 'history':
+              console.log('📜 Показываем историю');
+              showPaymentHistory();
+              break;
+            case 'quotas':
+              console.log('📊 Переходим к квотам');
+              navigateToQuotas();
+              break;
+            case 'redistribution':
+              console.log('📈 Переходим к перераспределению');
+              navigateToRedistribution();
+              break;
+            case 'statistics':
+              console.log('📅 Переходим к статистике');
+              navigateToStatistics();
+              break;
+            case 'analytics':
+              console.log('🔍 Переходим к аналитике');
+              navigateToAnalytics();
+              break;
+            default:
+              console.warn('⚠️ Неизвестное действие:', action);
+          }
+        });
+        
+        console.log(`✅ Обработчик добавлен для ${action}`);
+        
+        // Проверяем, что обработчик действительно добавлен
+        const clickListeners = item.onclick;
+        console.log(`🔍 Элемент ${index} onclick:`, clickListeners);
+      });
+      
+      console.log('✅ Все обработчики добавлены');
+      
+      // Добавляем простой тест - клик по первому элементу
+      if (menuItems.length > 0) {
+        console.log('🧪 Тестируем клик по первому элементу');
+        const firstItem = menuItems[0];
+        console.log('🧪 Первый элемент:', firstItem);
+        console.log('🧪 Первый элемент action:', firstItem.dataset.action);
+      }
+    });
+  </script>
+
+</body>
+</html> 

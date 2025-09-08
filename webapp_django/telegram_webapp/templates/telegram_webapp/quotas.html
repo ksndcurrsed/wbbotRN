@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Движение товаров по складам</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      margin: 0;
+      background-color: var(--tg-theme-bg-color, #f5f5f5);
+      color: var(--tg-theme-text-color, #222);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+    }
+
+    .card {
+      background-color: white;
+      border-radius: 14px;
+      padding: 16px;
+      margin: 12px 16px;
+      color: #111;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .chart-container {
+      flex: 0 0 120px;
+      height: 60px;
+      position: relative;
+    }
+
+    canvas {
+      width: 120px !important;
+      height: 60px !important;
+      max-width: 120px !important;
+      max-height: 60px !important;
+    }
+
+    .info {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .info div {
+      font-size: 14px;
+      color: #666;
+    }
+
+    .info .blue {
+      color: #3478f6;
+      font-weight: 600;
+    }
+
+    .info .green {
+      color: #39aa00;
+      font-weight: 600;
+    }
+
+    .warehouse-name {
+      font-size: 16px;
+      font-weight: 600;
+      color: #111;
+      margin: 0;
+    }
+
+    .no-data {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+      background-color: white;
+      margin: 12px 16px;
+      border-radius: 14px;
+    }
+
+    @media (max-width: 768px) {
+      .card {
+        margin: 8px;
+        padding: 12px;
+        gap: 12px;
+      }
+
+      .chart-container {
+        flex: 0 0 100px;
+        height: 50px;
+      }
+
+      canvas {
+        width: 100px !important;
+        height: 50px !important;
+        max-width: 100px !important;
+        max-height: 50px !important;
+      }
+
+      .warehouse-name {
+        font-size: 14px;
+      }
+
+      .info div {
+        font-size: 12px;
+      }
+
+      .info {
+        gap: 6px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .card {
+        flex-direction: column;
+        align-items: stretch;
+        text-align: center;
+      }
+
+      .chart-container {
+        flex: none;
+        align-self: center;
+      }
+
+      .info {
+        align-items: center;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div style="display: flex; justify-content: space-between; align-items: center; margin: 16px; padding: 0 16px;">
+    <h1 style="margin: 0; font-size: 20px; color: var(--tg-theme-text-color, #222);">Движение товаров по складам</h1>
+    <button onclick="goBack()" style="background: none; border: none; color: var(--tg-theme-text-color, #222); cursor: pointer; font-size: 16px;">← Назад</button>
+  </div>
+
+  <div id="cardsContainer">
+    <div class="loading">Загрузка данных движения товаров...</div>
+  </div>
+                    
+  <script>
+    const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+    if (tg && tg.ready) tg.ready();
+
+    // userId из Telegram, URL или server-side контекста
+    let userId = null;
+    if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+      userId = tg.initDataUnsafe.user.id;
+    } else {
+      const urlParams = new URLSearchParams(window.location.search);
+      userId = urlParams.get('user_id') || '{{ user_id|default:"" }}';
+    }
+
+    let chartsInstances = [];
+
+    // Загрузка данных движения товаров
+    async function loadQuotasData() {
+      try {
+        console.log('🔄 Начинаем загрузку данных квот...');
+        const base = '/webapp/api/quotas/';
+        const url = userId ? `${base}?user_id=${userId}` : base;
+        console.log('🔗 URL запроса:', url);
+        
+        const response = await fetch(url);
+        console.log('📡 Ответ получен, статус:', response.status);
+        
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const data = await response.json();
+        console.log('📊 Полученные данные:', data);
+        
+        if (data.error) {
+          console.error('❌ API вернул ошибку:', data.error);
+          showError(data.error);
+          return;
+        }
+        
+        if (data.warehouses && data.warehouses.length > 0) {
+          console.log('✅ Данные получены успешно');
+          renderCards(data.warehouses);
+        } else {
+          console.log('⚠️ Данные пустые или отсутствуют');
+          showNoData();
+        }
+      } catch (error) {
+        console.error('❌ Ошибка загрузки данных квот:', error);
+        showError(error.message);
+      }
+    }
+
+    // Отображение карточек складов
+    function renderCards(warehouses) {
+      const container = document.getElementById("cardsContainer");
+      container.innerHTML = '';
+
+      // Уничтожаем предыдущие графики
+      chartsInstances.forEach(chart => chart.destroy());
+      chartsInstances = [];
+
+      warehouses.forEach((item, index) => {
+        const card = document.createElement("div");
+        card.className = "card";
+
+        card.innerHTML = `
+          <div class="chart-container">
+            <canvas id="combinedChart${index}"></canvas>
+                            </div>
+          <div class="info">
+            <div><span class="blue">${item.toWarehouse} →</span> на склад</div>
+            <div class="warehouse-name">${item.name}</div>
+            <div><span class="green">${item.fromWarehouse} ←</span> со склада</div>
+                        </div>
+        `;
+
+        container.appendChild(card);
+
+        // Один график с двумя линиями
+        const combinedChart = new Chart(document.getElementById(`combinedChart${index}`), {
+          type: 'line',
+          data: {
+            labels: item.toData.map((_, i) => `День ${i + 1}`),
+            datasets: [
+              {
+                label: 'На склад',
+                data: item.toData,
+                borderColor: '#3478f6',
+                backgroundColor: 'rgba(52, 120, 246, 0.1)',
+                borderWidth: 2,
+                tension: 0.4,
+                fill: false,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+                pointHoverBackgroundColor: '#3478f6'
+              },
+              {
+                label: 'Со склада',
+                data: item.fromData,
+                borderColor: '#39aa00',
+                backgroundColor: 'rgba(57, 170, 0, 0.1)',
+                borderWidth: 2,
+                tension: 0.4,
+                fill: false,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+                pointHoverBackgroundColor: '#39aa00'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { 
+              legend: { display: false },
+              tooltip: { 
+                enabled: true,
+                mode: 'index',
+                intersect: false,
+                backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                titleColor: '#fff',
+                bodyColor: '#fff',
+                borderColor: '#ddd',
+                borderWidth: 1
+              }
+            },
+            scales: {
+              x: { display: false },
+              y: { display: false }
+            },
+            interaction: {
+              intersect: false,
+              mode: 'index'
+            },
+            elements: {
+              line: {
+                borderCapStyle: 'round',
+                borderJoinStyle: 'round'
+              }
+            }
+          }
+        });
+
+        chartsInstances.push(combinedChart);
+      });
+    }
+
+    // Показать сообщение об отсутствии данных
+    function showNoData() {
+      const container = document.getElementById("cardsContainer");
+      container.innerHTML = '<div class="no-data">Нет данных о движении товаров</div>';
+    }
+
+    // Показать ошибку
+    function showError(message = 'Ошибка загрузки данных') {
+      const container = document.getElementById("cardsContainer");
+      container.innerHTML = `<div class="no-data">${message}</div>`;
+    }
+
+    // Инициализация
+    document.addEventListener('DOMContentLoaded', () => {
+      loadQuotasData();
+    });
+
+    // Обновление при изменении размера окна
+    window.addEventListener('resize', () => {
+      chartsInstances.forEach(chart => chart.resize());
+    });
+
+    function goBack() {
+      if (tg && tg.BackButton) {
+        tg.BackButton.show();
+      } else {
+        window.history.back();
+      }
+    }
+  </script>
+
+</body>
+</html> 

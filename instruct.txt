@@ -1,0 +1,1062 @@
+у нас будет 6 веб-апп страниц для клавиатуры main_menu_kb
+
+1. Веб страница, в хедере 4 пункта меню:
+Текущие Архив (фильтруют по статусу)
+поиск Автобронь (выбор каких заявок)
+
+То есть условно, можно посмотреть: текущие поиски таймслота (не завершенные, актуальные прямо сейчас), текущие авто-брони (не завершенные поиски авто-броней, актуальные прямо сейчас), архив поиск (архив выполненныех поисков таймслотов), архив авто-бронь (архив выполненных авто-броней)
+Выбирая соответственную вкладку, ты будешь видеть заявки, получаемые из БД, которые сохраняются при заполнении их юзером, тайм-слотов и авто-броней соответственно, и их статус тоже должен быть (проверь в файлах timeslots.py и autobook.py сохраняются ли их статусы, если нет, допиши) 
+
+Примерный код дизайна страницы:
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Заявки</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: sans-serif;
+    }
+
+    body {
+      background-color: #f4f4f4;
+    }
+
+    header {
+      background-color: #333;
+      color: white;
+      padding: 15px 20px;
+      font-size: 18px;
+    }
+
+    nav.submenu {
+      display: flex;
+      justify-content: center;
+      background-color: #ddd;
+      padding: 10px;
+      gap: 15px;
+    }
+
+    .submenu button {
+      background-color: white;
+      border: 1px solid #aaa;
+      padding: 8px 16px;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: background-color 0.2s;
+    }
+
+    .submenu button.active {
+      background-color: #ccc;
+      cursor: default;
+    }
+
+    .submenu button:hover:not(.active) {
+      background-color: #eee;
+    }
+
+    #requests-container {
+      padding: 20px;
+    }
+
+    .request-card {
+      background-color: white;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      padding: 15px;
+      margin-bottom: 15px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    Главное меню
+  </header>
+
+  <nav class="submenu">
+    <button class="submenu-btn active" data-type="current-search">Текущий Поиск</button>
+    <button class="submenu-btn" data-type="current-booking">Текущая Автобронь</button>
+    <button class="submenu-btn" data-type="archive-search">Архив Поиск</button>
+    <button class="submenu-btn" data-type="archive-booking">Архив Автобронь</button>
+  </nav>
+
+  <main id="requests-container">
+    <!-- Сюда вы вставите карточки заявок серверной частью -->
+    <div class="request-card">Пример заявки 1</div> #ЗАПОЛНЯЮТСЯ ИЗ БД В ЗАВИСИМОСТИ ОТ ПЕРЕКЛЮЧЕНИЯ
+    <div class="request-card">Пример заявки 2</div>
+    <div class="request-card">Пример заявки 3</div>
+  </main>
+
+  <script>
+    const buttons = document.querySelectorAll('.submenu-btn');
+
+    buttons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        buttons.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        const type = btn.getAttribute('data-type');
+        
+        // Здесь вы можете вызвать fetch к вашему серверу и загрузить соответствующие заявки
+        // Пример: fetch(`/api/requests?type=${type}`).then(...)
+        console.log('Выбрана категория:', type);
+      });
+    });
+  </script>
+
+</body>
+</html>
+
+
+2. Стат слотов
+Открывает страницу, где наверху навигация и календарь по дням, а снизу статистика по выполненным авто-броням за выбранный день в календаре. Снизу Таблица в 1 столб. 
+"Статистика за (дата выбранная наверху)"
+"Всего выполнено бронирований: количество success заявок авто-брони
+внизу название склада (количество выполненных заявок)
+снизу Короб (кол-во выполненных заявок)
+дата коэффициент количество заявок
+Тоже самое для палета и суперсейфа если были
+Следующая ячейка такая же, все генерируются исключительно для складов, которые парсятся в 1 табличку по АПИ, примерный код:
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Статистика Бронирований</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: var(--tg-theme-bg-color, #f5f5f5);
+      color: var(--tg-theme-text-color, #000);
+      margin: 0;
+      padding: 10px;
+    }
+
+    h2 {
+      text-align: center;
+    }
+
+    .calendar {
+      text-align: center;
+      margin-bottom: 15px;
+    }
+
+    input[type="date"] {
+      padding: 8px;
+      font-size: 16px;
+      width: 80%;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+    }
+
+    .stats-container {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 8px;
+      padding: 15px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .card h3 {
+      margin-bottom: 8px;
+      color: #333;
+    }
+
+    .type-title {
+      font-weight: bold;
+      margin-top: 10px;
+      color: #444;
+    }
+
+    .entry {
+      font-family: monospace;
+      font-size: 14px;
+      color: #222;
+    }
+
+    .tg-header {
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="tg-header">
+    <h2>Статистика на <span id="selected-date">30.07.2025</span></h2>
+    <div class="calendar">
+      <input type="date" id="datePicker" value="2025-07-30">
+    </div>
+  </div>
+
+  <div class="stats-container" id="statsContainer"></div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.ready();  // Готовность WebApp
+
+    const data = {
+      "Электросталь": {
+        total: 91,
+        Короб: {
+          "30.07.2025": { x0: 6 },
+          "31.07.2025": { x0: 3, x1: 1 },
+          "01.08.2025": { x0: 2, x1: 1 },
+          "02.08.2025": { x0: 1, x1: 1 },
+          "03.08.2025": { x1: 4, x0: 26 },
+          "04.08.2025": { x4: 11, x2: 22 },
+          "22.08.2025": { x4: 13 },
+        }
+      },
+      "Коледино": {
+        total: 72,
+        Короб: {
+          "03.08.2025": { x5: 13 },
+          "04.08.2025": { x5: 4 },
+          "05.08.2025": { x5: 13 },
+          "09.08.2025": { x5: 22 },
+          "13.08.2025": { x5: 2 },
+          "14.08.2025": { x5: 2 },
+          "15.08.2025": { x5: 3 },
+          "18.08.2025": { x5: 1 },
+          "19.08.2025": { x5: 1 },
+        }
+      }
+    };
+
+    function formatDate(input) {
+      const [yyyy, mm, dd] = input.split("-");
+      return ${dd}.${mm}.${yyyy};
+    }
+
+    function updateDisplay(dateStr) {
+      const container = document.getElementById('statsContainer');
+      container.innerHTML = '';
+      document.getElementById('selected-date').textContent = formatDate(dateStr);
+
+      for (const [warehouse, warehouseData] of Object.entries(data)) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        
+        const title = document.createElement('h3');
+        title.textContent = ${warehouse} (${warehouseData.total});
+        card.appendChild(title);
+
+        for (const [type, typeData] of Object.entries(warehouseData)) {
+          if (type === 'total') continue;
+
+          const typeTitle = document.createElement('div');
+          typeTitle.className = 'type-title';
+          typeTitle.textContent = ${type};
+          card.appendChild(typeTitle);
+
+          for (const [entryDate, values] of Object.entries(typeData)) {
+            for (const [coeff, qty] of Object.entries(values)) {
+              const entry = document.createElement('div');
+              entry.className = 'entry';
+              entry.textContent = ${entryDate} ${coeff} ${qty};
+              card.appendChild(entry);
+            }
+          }
+        }
+
+        container.appendChild(card);
+      }
+    }
+
+    document.getElementById('datePicker').addEventListener('change', (e) => {
+      updateDisplay(e.target.value);
+    });
+
+    updateDisplay("2025-07-30");
+  </script>
+</body>
+</html>
+
+Данные все динамические, наполнение генерируется из БД.
+
+3. Аналитика слотов
+
+примерный код
+Артём Плохой, [30.07.2025 19:56]
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Аналитика слотов</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      font-family: sans-serif;
+      background-color: var(--tg-theme-bg-color, #f5f5f5);
+      color: var(--tg-theme-text-color, #000);
+      padding: 10px;
+    }
+
+    h2 {
+      font-size: 20px;
+      margin-bottom: 10px;
+    }
+
+    .toggle-group {
+      display: flex;
+      gap: 15px;
+      margin-bottom: 10px;
+      align-items: center;
+    }
+
+    .toggle-group label {
+      display: flex;
+      align-items: center;
+      font-size: 14px;
+      gap: 5px;
+    }
+
+    .description {
+      font-size: 12px;
+      color: #666;
+      margin-bottom: 15px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: white;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    th, td {
+      border: 1px solid #ddd;
+      padding: 6px;
+      text-align: center;
+      font-size: 13px;
+    }
+
+    th {
+      background: #f0f0f0;
+      font-weight: bold;
+    }
+
+    td .sub {
+      display: block;
+      font-size: 11px;
+      margin-top: 2px;
+    }
+
+    .green { color: green; }
+    .orange { color: darkorange; }
+    .red { color: crimson; }
+  </style>
+</head>
+<body>
+
+  <h2>Аналитика слотов</h2>
+
+  <div class="toggle-group">
+    <label><input type="checkbox" checked> Короба</label>
+    <label><input type="checkbox" checked> За неделю</label>
+  </div>
+
+  <div class="description">
+    Короба – анализ забронированных суперботом поставок за последние 7 дней (24.07.2025 - 30.07.2025), показаны поставки на месяц вперёд
+  </div>
+
+  <table id="slotTable">
+    <!-- Таблица заполняется скриптом -->
+  </table>
+
+  <script>
+    Telegram.WebApp.ready();
+
+    const dates = ["30.07", "31.07", "01.08", "02.08", "03.08"];
+    const dayNames = ["СР", "ЧТ", "ПТ", "СБ", "ВС"];
+
+    const warehouses = {
+      "Белые Столбы": {
+        "31.07": { value: 2, details: [{ x: "x10", pct: "100%", color: "red" }] },
+        "01.08": { value: 1, details: [{ x: "x10", pct: "100%", color: "red" }] }
+      },
+      "Владимир": {
+        "30.07": { value: 1, details: [{ x: "x6", pct: "100%", color: "orange" }] }
+      },
+      "Волгоград": {
+        "31.07": { value: 1, details: [{ x: "x0", pct: "100%", color: "green" }] },
+        "01.08": { value: 1, details: [{ x: "x0", pct: "100%", color: "green" }, { x: "x1", pct: "100%", color: "green" }] }
+      },
+      "Екатеринбург – Испытателей 14г": {
+        "30.07": { value: 1, details: [{ x: "x1", pct: "100%", color: "green" }] }
+      },
+      "Екатеринбург – Перспективный 12/2": {
+        "30.07": { value: 2, details: [{ x: "x0", pct: "100%", color: "green" }] },
+        "31.07": { value: 1, details: [{ x: "x0", pct: "100%", color: "green" }] }
+      },
+      "Казань": {
+        "30.07": { value: 25, details: [{ x: "x1", pct: "12%", color: "green" }, { x: "x2", pct: "88%", color: "green" }] },
+        "31.07": { value: 23, details: [{ x: "x2", pct: "100%", color: "green" }] },
+        "01.08": { value: 18, details: [{ x: "x2", pct: "94%", color: "green" }, { x: "x6", pct: "6%", color: "red" }] }
+      }
+    };
+
+    function generateTable() {
+      const table = document.getElementById('slotTable');
+      table.innerHTML = "";
+
+      const thead = document.createElement('thead');
+      const headerRow = document.createElement('tr');
+
+      const thEmpty = document.createElement('th');
+      thEmpty.textContent = "СКЛАД";
+      headerRow.appendChild(thEmpty);
+
+      for (let i = 0; i < dates.length; i++) {
+        const th = document.createElement('th');
+        th.innerHTML = ${dates[i]}<br>${dayNames[i]};
+        headerRow.appendChild(th);
+      }
+      thead.appendChild(headerRow);
+      table.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+
+      for (const [warehouse, slots] of Object.entries(warehouses)) {
+        const row = document.createElement('tr');
+        const tdName = document.
+
+Артём Плохой, [30.07.2025 19:56]
+createElement('td');
+        tdName.textContent = warehouse;
+        row.appendChild(tdName);
+
+        for (let date of dates) {
+          const td = document.createElement('td');
+          if (slots[date]) {
+            td.innerHTML = <div>${slots[date].value}</div>;
+            for (let detail of slots[date].details) {
+              td.innerHTML += <span class="sub ${detail.color}">${detail.x}: ${detail.pct}</span>;
+            }
+          } else {
+            td.textContent = "–";
+          }
+          row.appendChild(td);
+        }
+
+        tbody.appendChild(row);
+      }
+
+      // Footer row
+      const totalRow = document.createElement('tr');
+      const totalLabel = document.createElement('td');
+      totalLabel.innerHTML = "<b>ИТОГО</b>";
+      totalRow.appendChild(totalLabel);
+
+      for (let date of dates) {
+        let sum = 0;
+        for (let wh of Object.values(warehouses)) {
+          if (wh[date]) sum += wh[date].value;
+        }
+        const td = document.createElement('td');
+        td.innerHTML = <b>${sum}</b>;
+        totalRow.appendChild(td);
+      }
+
+      tbody.appendChild(totalRow);
+      table.appendChild(tbody);
+    }
+
+    generateTable();
+  </script>
+
+</body>
+</html>
+
+по поводу наполнения. Переключатель Короба/Палеты, за неделю/за месяц
+Снизу таблица, по сути аналог таблицы с поиска таймслотов файл timeslots.py, только показывает на какой склад на какой день сколько было заявок, какие коэффициенты, успешность в процентах. Названия складов парсятся из БД. Указанные данные тоже из БД.
+
+Склад дата дата дата дата
+название склада (данные из бд по заявкам анализ) 
+название склада
+название склада
+
+4.стат перераспределение
+примерный код
+Артём Плохой, [30.07.2025 20:57]
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Статистика перераспределений</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: #f6f7f9;
+      color: #222;
+    }
+
+    .container {
+      max-width: 600px;
+      margin: auto;
+      padding: 16px;
+      background-color: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.05);
+    }
+
+    .header h1 {
+      font-size: 20px;
+      margin-bottom: 8px;
+      text-align: center;
+    }
+
+    .date-nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 8px;
+    }
+
+    .date-nav button {
+      background: none;
+      border: none;
+      font-size: 20px;
+      cursor: pointer;
+      color: #1c7ed6;
+    }
+
+    #weekRange {
+      margin: 0 12px;
+      font-weight: bold;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      color: #666;
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    .summary {
+      display: flex;
+      justify-content: space-around;
+      margin-bottom: 16px;
+    }
+
+    .summary-item {
+      text-align: center;
+    }
+
+    .count {
+      font-size: 20px;
+      font-weight: bold;
+      display: block;
+    }
+
+    .count.blue {
+      color: #1c7ed6;
+    }
+
+    .count.green {
+      color: #2b8a3e;
+    }
+
+    .table-container {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    thead {
+      background-color: #f1f3f5;
+    }
+
+    th, td {
+      padding: 8px;
+      text-align: center;
+      border-bottom: 1px solid #dee2e6;
+    }
+
+    td {
+      white-space: nowrap;
+    }
+
+    .footer-note {
+      font-size: 12px;
+      text-align: center;
+      margin-top: 12px;
+      color: #555;
+    }
+
+    .blue {
+      color: #1c7ed6;
+    }
+
+    .green {
+      color: #2b8a3e;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <h1>Статистика перераспределений</h1>
+      <div class="date-nav">
+        <button id="prevWeek">&#8592;</button>
+        <span id="weekRange">Загрузка...</span>
+        <button id="nextWeek">&#8594;</button>
+      </div>
+      <p class="subtitle">Исполненные заявки на перемещение между складами за выбранную неделю</p>
+    </header>
+
+    <div class="summary">
+      <div class="summary-item">
+        <span class="count blue" id="totalRequests">–</span>
+        <span>Всего заявок</span>
+      </div>
+      <div class="summary-item">
+        <span class="count green" id="totalItems">–</span>
+        <span>Всего товаров</span>
+      </div>
+    </div>
+
+    <div class="table-container">
+      <table id="statsTable">
+        <thead>
+          <tr>
+            <th>ОТКУДА \\ КУДА</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="footer-note">В ячейках: <span class="blue">количество заявок</span> / <span class="green">количество товаров</span></p>
+  </div>
+
+  <script>
+    let currentWeekOffset = 0;
+
+    function getMockData(offset) {
+      // Здесь должна быть ваша динамическая загрузка из БД или API
+      return {
+        range: getWeekRange(offset),
+        totalRequests: 2486 + offset,
+        totalItems: 101438 + offset * 1000,
+        columns: ['Белые Столбы', 'Волгоград'],
+        rows: [
+          { from: 'Белые Столбы', to: ['—', '0'] },
+          { from: 'Волгоград', to: ['0', '—'] },
+          { from: 'Екатеринбург - Испытателей 14г', to: ['0', '1 / 15'] },
+          { from: 'Казань', to: ['0', '3 / 25'] },
+          { from: 'Коледино', to: ['1 / 20', '6 / 342'] },
+          { from: 'Котовск', to: ['0', '3 / 101'] },
+          { from: 'Краснодар', to: ['3 / 635', '9 / 355'] }
+        ]
+      };
+    }
+
+    function getWeekRange(offset) {
+      const today = new Date();
+      const monday = new Date(today.setDate(today.getDate() - today.getDay() + 1 + offset * 7));
+
+Артём Плохой, [30.07.2025 20:57]
+const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+
+      return ${formatDate(monday)} - ${formatDate(sunday)};
+    }
+
+    function formatDate(date) {
+      const d = new Date(date);
+      const day = String(d.getDate()).padStart(2, '0');
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const year = d.getFullYear();
+      return ${day}.${month}.${year};
+    }
+
+    function renderTable(data) {
+      document.getElementById('weekRange').textContent = data.range;
+      document.getElementById('totalRequests').textContent = data.totalRequests;
+      document.getElementById('totalItems').textContent = data.totalItems;
+
+      const thead = document.querySelector('#statsTable thead tr');
+      const tbody = document.querySelector('#statsTable tbody');
+
+      // Заголовки
+      thead.innerHTML = '<th>ОТКУДА \\ КУДА</th>';
+      data.columns.forEach(col => {
+        const th = document.createElement('th');
+        th.textContent = col;
+        thead.appendChild(th);
+      });
+
+      // Тело
+      tbody.innerHTML = '';
+      data.rows.forEach(row => {
+        const tr = document.createElement('tr');
+        const tdFrom = document.createElement('td');
+        tdFrom.textContent = row.from;
+        tr.appendChild(tdFrom);
+
+        row.to.forEach(cell => {
+          const td = document.createElement('td');
+          if (cell.includes('/')) {
+            const [reqs, items] = cell.split('/');
+            td.innerHTML = <span class="blue">${reqs.trim()}</span> / <span class="green">${items.trim()}</span>;
+          } else {
+            td.textContent = cell;
+          }
+          tr.appendChild(td);
+        });
+
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Слушатели
+    document.getElementById('prevWeek').addEventListener('click', () => {
+      currentWeekOffset--;
+      renderTable(getMockData(currentWeekOffset));
+    });
+
+    document.getElementById('nextWeek').addEventListener('click', () => {
+      currentWeekOffset++;
+      renderTable(getMockData(currentWeekOffset));
+    });
+
+    // Первый рендер
+    renderTable(getMockData(currentWeekOffset));
+  </script>
+</body>
+</html>
+
+всего заявок и всего товаров берутся из БД по датам соответственно
+таблица
+откуда/куда склад 1 склад 2 склад 3 склад 4
+склад 1	(в ячейках количество заявок/количество товаров) 
+склад 2
+склад 3
+склад 4
+
+таблица также генерируется динамически, если данных нет - ячейки пустые, если склады пересекаются, как например откуда склад 1 куда склад 1 - прочерк, все склады в табличке должны генерироваться, даже если данных нет
+
+5. Квоты распределения
+Примерный код
+Артём Плохой, [30.07.2025 21:12]
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Движение товаров по складам</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      margin: 0;
+      background-color: #000;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    .card {
+      background-color: white;
+      border-radius: 14px;
+      padding: 16px;
+      margin: 12px 16px;
+      color: #111;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+
+    .chart-row {
+      display: flex;
+      height: 40px;
+      margin-bottom: 10px;
+    }
+
+    canvas {
+      flex: 1;
+      height: 40px !important;
+      max-height: 40px !important;
+    }
+
+    .info {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .info div {
+      font-size: 14px;
+      color: #666;
+    }
+
+    .info .blue {
+      color: #3478f6;
+      font-weight: 600;
+    }
+
+    .info .green {
+      color: #39aa00;
+      font-weight: 600;
+    }
+
+    .warehouse-name {
+      font-size: 16px;
+      font-weight: 600;
+      margin: 4px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="cardsContainer"></div>
+
+  <script>
+    const mockData = [
+      {
+        name: "Екатеринбург - Испытателей 14г",
+        toWarehouse: 0,
+        fromWarehouse: 9729,
+        toData: [5, 4, 4, 3, 3, 2, 1, 0],
+        fromData: [0, 2, 5, 7, 9, 11, 10, 9]
+      },
+      {
+        name: "Рязань (Тюшевское)",
+        toWarehouse: 27624,
+        fromWarehouse: 0,
+        toData: [0, 3, 6, 9, 9, 10, 12, 13],
+        fromData: [5, 3, 1, 0, 0, 0, 0, 0]
+      },
+      {
+        name: "Волгоград",
+        toWarehouse: 1374,
+        fromWarehouse: 0,
+        toData: [1, 2, 4, 6, 6, 5, 3, 2],
+        fromData: [4, 3, 2, 1, 1, 0, 0, 0]
+      },
+      {
+        name: "Новосибирск",
+        toWarehouse: 0,
+        fromWarehouse: 9564,
+        toData: [5, 4, 3, 2, 1, 0, 0, 0],
+        fromData: [0, 2, 4, 6, 8, 9, 9, 9]
+      },
+      {
+        name: "Санкт-Петербург (Уткина Заводь)",
+        toWarehouse: 0,
+        fromWarehouse: 8642,
+        toData: [4, 4, 3, 3, 2, 1, 0, 0],
+        fromData: [1, 3, 5, 6, 7, 8, 8, 8]
+      }
+    ];
+
+    function renderCards(data) {
+      const container = document.getElementById("cardsContainer");
+
+      data.forEach((item, index) => {
+        const card = document.createElement("div");
+        card.className = "card";
+
+        card.innerHTML = `
+          <div class="chart-row">
+            <canvas id="toChart${index}"></canvas>
+            <canvas id="fromChart${index}"></canvas>
+          </div>
+          <div class="info">
+            <div><span class="blue">${item.toWarehouse} →</span> на склад</div>
+            <div class="warehouse-name">${item.name}</div>
+            <div><span class="green">${item.fromWarehouse} ←</span> со склада</div>
+          </div>
+        `;
+
+        container.appendChild(card);
+
+        // "На склад"
+        new Chart(document.getElementById(`toChart${index}`), {
+          type: 'line',
+          data: {
+            labels: item.toData.map((_, i) => i),
+            datasets: [{
+              data: item.toData,
+              borderColor: '#3478f6',
+              borderWidth: 2,
+              tension: 0.4,
+              fill: false,
+              pointRadius: 0
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { display: false },
+              y: { display: false }
+            }
+          }
+        });
+
+        // "Со склада"
+        new Chart(document.getElementById(`fromChart${index}`), {
+          type: 'line',
+          data: {
+            labels: item.fromData.map((_, i) => i),
+            datasets: [{
+              data: item.fromData,
+              borderColor: '#39aa00',
+              borderWidth: 2,
+              tension: 0.4,
+
+Артём Плохой, [30.07.2025 21:12]
+fill: false,
+              pointRadius: 0
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { display: false },
+              y: { display: false }
+            }
+          }
+        });
+      });
+    }
+
+    renderCards(mockData);
+  </script>
+</body>
+</html>
+
+суть такова, данные для точек - уход и приход товаров, то есть, если с 1 склада ушло, значит на другой пришло. Графики строим через chartjs, пока что в коде мок, реализуй под наше АПИ
+
+6. Перераспределение
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Главная</title>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
+  <style>
+    body {
+      margin: 0;
+      background-color: #f2f3f7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    .container {
+      max-width: 600px;
+      margin: auto;
+      padding: 16px;
+    }
+
+    .top-cards {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .card {
+      flex: 1;
+      background: #fff;
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    }
+
+    .card h2 {
+      margin: 0;
+      font-size: 20px;
+      color: #000;
+    }
+
+    .card p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: #666;
+    }
+
+    .menu {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .menu-item {
+      background: #fff;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 15px;
+      color: #111;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .menu-item:hover {
+      background: #f4f4f4;
+    }
+
+    .material-symbols-outlined {
+      font-size: 20px;
+      color: #555;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-cards">
+      <div class="card">
+        <h2 id="balance">0</h2>
+        <p>Баланс перемещений</p>
+      </div>
+      <div class="card">
+        <h2 id="reserved">0</h2>
+        <p>Зарезервировано перемещений</p>
+      </div>
+    </div>
+
+    <div class="menu">
+      <div class="menu-item"><span class="material-symbols-outlined">format_list_bulleted</span>Список запросов на перемещение</div>
+      <div class="menu-item"><span class="material-symbols-outlined">add_circle</span>Создать запрос</div>
+      <div class="menu-item"><span class="material-symbols-outlined">payments</span>Оплата</div>
+      <div class="menu-item"><span class="material-symbols-outlined">receipt_long</span>История оплат</div>
+      <div class="menu-item"><span class="material-symbols-outlined">bar_chart</span>Текущие квоты</div>
+      <div class="menu-item"><span class="material-symbols-outlined">insert_chart</span>Статистика перемещений</div>
+    </div>
+  </div>
+</body>
+</html>
+
+в меню у нас кнопки
+1. Список запросов на перемещение, ведет на первую страницу (Список запросов)
+2. Позволяет создать запрос заполняя поля на странице на авто-бронь
+3. Оплата - выбираешь услугу и оплачиваешь через платежку, по сути аналог кнопки подписки в боте
+4. история оплат думаю понятно, показывает оплаты юзера
+5. Текущие квоты - ведет на квоты статистика (там где графики chartjs)
+6. статистика перемещений - стат перераспределения
+

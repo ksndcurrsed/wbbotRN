@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Аналитика слотов</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      font-family: sans-serif;
+      background-color: var(--tg-theme-bg-color, #f5f5f5);
+      color: var(--tg-theme-text-color, #000);
+      padding: 10px;
+    }
+
+    h2 {
+      font-size: 20px;
+      margin-bottom: 10px;
+    }
+
+    .toggle-group {
+      display: flex;
+      gap: 15px;
+      margin-bottom: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .toggle-group label {
+      display: flex;
+      align-items: center;
+      font-size: 14px;
+      gap: 5px;
+    }
+
+    .description {
+      font-size: 12px;
+      color: #666;
+      margin-bottom: 15px;
+      line-height: 1.4;
+    }
+
+    .table-container {
+      overflow-x: auto;
+      margin-bottom: 20px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: white;
+      border-radius: 8px;
+      overflow: hidden;
+      min-width: 600px;
+    }
+
+    th, td {
+      border: 1px solid #ddd;
+      padding: 6px;
+      text-align: center;
+      font-size: 13px;
+    }
+
+    th {
+      background: #f0f0f0;
+      font-weight: bold;
+    }
+
+    td .sub {
+      display: block;
+      font-size: 11px;
+      margin-top: 2px;
+    }
+
+    .green { color: green; }
+    .orange { color: darkorange; }
+    .red { color: crimson; }
+
+    .loading {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+    }
+
+    .warehouse-name {
+      text-align: left;
+      font-weight: bold;
+      padding-left: 8px;
+    }
+
+    .total-row {
+      background-color: #f8f9fa;
+      font-weight: bold;
+    }
+    
+    .error {
+      color: #dc3545;
+      font-weight: bold;
+    }
+    
+    .no-data {
+      color: #6c757d;
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+    <h2 style="margin: 0;">Аналитика слотов</h2>
+    <button onclick="goBack()" style="background: none; border: none; color: var(--tg-theme-text-color, #000); cursor: pointer; font-size: 16px;">← Назад</button>
+  </div>
+
+  <div class="toggle-group">
+    <label><input type="checkbox" id="supplyTypeBox" checked> Короба</label>
+    <label><input type="checkbox" id="supplyTypePallet"> Палеты</label>
+    <label><input type="checkbox" id="periodWeek" checked> За неделю</label>
+    <label><input type="checkbox" id="periodMonth"> За месяц</label>
+  </div>
+
+  <div class="description" id="descriptionText">
+    Короба – анализ забронированных суперботом поставок за последние 7 дней, показаны поставки на месяц вперёд
+            </div>
+
+  <div class="table-container">
+    <table id="slotTable">
+                                <thead>
+                                    <tr>
+          <th>СКЛАД</th>
+          <th colspan="5" class="loading">Загрузка данных...</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+          <td colspan="6" class="loading">Загрузка аналитики...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                </div>
+                
+<script>
+    const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+    if (tg && tg.ready) tg.ready();
+
+    // userId из Telegram, URL или server-side контекста
+    let userId = null;
+    if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+      userId = tg.initDataUnsafe.user.id;
+    } else {
+      const urlParams = new URLSearchParams(window.location.search);
+      userId = urlParams.get('user_id') || '{{ user_id|default:"" }}';
+    }
+
+    // Элементы интерфейса
+    const supplyTypeBox = document.getElementById('supplyTypeBox');
+    const supplyTypePallet = document.getElementById('supplyTypePallet');
+    const periodWeek = document.getElementById('periodWeek');
+    const periodMonth = document.getElementById('periodMonth');
+    const descriptionText = document.getElementById('descriptionText');
+    const slotTable = document.getElementById('slotTable');
+
+    let currentData = {};
+    let currentDates = [];
+
+    // Обработчики переключателей
+    function setupToggleHandlers() {
+      // Переключатели типа поставки
+      supplyTypeBox.addEventListener('change', function() {
+        if (this.checked) {
+          supplyTypePallet.checked = false;
+        }
+        updateAnalytics();
+      });
+
+      supplyTypePallet.addEventListener('change', function() {
+        if (this.checked) {
+          supplyTypeBox.checked = false;
+        }
+        updateAnalytics();
+      });
+
+      // Переключатели периода
+      periodWeek.addEventListener('change', function() {
+        if (this.checked) {
+          periodMonth.checked = false;
+        }
+        updateAnalytics();
+      });
+
+      periodMonth.addEventListener('change', function() {
+        if (this.checked) {
+          periodWeek.checked = false;
+        }
+        updateAnalytics();
+      });
+    }
+
+    // Получение текущих параметров
+    function getCurrentParams() {
+      const supplyType = supplyTypeBox.checked ? 'Короб' : (supplyTypePallet.checked ? 'Палета' : 'Короб');
+      const period = periodWeek.checked ? 'week' : (periodMonth.checked ? 'month' : 'week');
+      return { supplyType, period };
+    }
+
+    // Обновление описания
+    function updateDescription() {
+      const params = getCurrentParams();
+      const supplyTypeName = params.supplyType === 'Короб' ? 'Короба' : 'Палеты';
+      const periodName = params.period === 'week' ? 'последние 7 дней' : 'последние 30 дней';
+      
+      const today = new Date();
+      const startDate = new Date(today);
+      startDate.setDate(today.getDate() - (params.period === 'week' ? 6 : 29));
+      
+      const startStr = startDate.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      const endStr = today.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      
+      descriptionText.textContent = `${supplyTypeName} – анализ забронированных суперботом поставок за ${periodName} (${startStr} - ${endStr}), показаны поставки на месяц вперёд`;
+    }
+
+    // Загрузка аналитики
+    async function loadAnalytics() {
+      try {
+        console.log('🔄 Начинаем загрузку аналитики...');
+        const params = getCurrentParams();
+        const base = `/webapp/api/analytics/?supply_type=${params.supplyType}&period=${params.period}`;
+        const url = userId ? `${base}&user_id=${userId}` : base;
+        console.log('🔗 URL запроса:', url);
+        
+        const response = await fetch(url);
+        console.log('📡 Ответ получен, статус:', response.status);
+        
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const data = await response.json();
+        console.log('📊 Полученные данные:', data);
+        
+        if (data.error) {
+          console.error('❌ API вернул ошибку:', data.error);
+          showError(data.error);
+          return;
+        }
+        
+        if (data.dates && data.warehouses && Object.keys(data.warehouses).length > 0) {
+          console.log('✅ Данные получены успешно');
+          currentData = data.warehouses;
+          currentDates = data.dates;
+          generateTable();
+        } else {
+          console.log('⚠️ Данные пустые или отсутствуют');
+          showNoData();
+        }
+      } catch (error) {
+        console.error('❌ Ошибка загрузки аналитики:', error);
+        showError(error.message);
+      }
+    }
+
+    // Генерация таблицы
+    function generateTable() {
+      const table = document.getElementById('slotTable');
+      table.innerHTML = "";
+
+      // Заголовок
+      const thead = document.createElement('thead');
+      const headerRow = document.createElement('tr');
+
+      const thEmpty = document.createElement('th');
+      thEmpty.textContent = "СКЛАД";
+      thEmpty.className = "warehouse-name";
+      headerRow.appendChild(thEmpty);
+
+      // Добавляем колонки с датами
+      currentDates.forEach(dateInfo => {
+        const th = document.createElement('th');
+        th.innerHTML = `${dateInfo.short}<br>${dateInfo.day}`;
+        headerRow.appendChild(th);
+      });
+
+      thead.appendChild(headerRow);
+      table.appendChild(thead);
+
+      // Тело таблицы
+      const tbody = document.createElement('tbody');
+
+      // Строки складов
+      for (const [warehouse, warehouseData] of Object.entries(currentData)) {
+        const row = document.createElement('tr');
+        
+        const tdName = document.createElement('td');
+        tdName.textContent = warehouse;
+        tdName.className = "warehouse-name";
+        row.appendChild(tdName);
+
+        // Ячейки с данными по датам
+        currentDates.forEach(dateInfo => {
+          const td = document.createElement('td');
+          const dayData = warehouseData[dateInfo.full];
+          
+          if (dayData && dayData.value > 0) {
+            td.innerHTML = `<div>${dayData.value}</div>`;
+            dayData.details.forEach(detail => {
+              const span = document.createElement('span');
+              span.className = `sub ${detail.color}`;
+              span.textContent = `${detail.x}: ${detail.pct}`;
+              td.appendChild(span);
+            });
+          } else {
+            td.textContent = "–";
+          }
+          
+          row.appendChild(td);
+        });
+
+        tbody.appendChild(row);
+      }
+
+      // Строка ИТОГО
+      const totalRow = document.createElement('tr');
+      totalRow.className = "total-row";
+      
+      const totalLabel = document.createElement('td');
+      totalLabel.innerHTML = "<b>ИТОГО</b>";
+      totalLabel.className = "warehouse-name";
+      totalRow.appendChild(totalLabel);
+
+      currentDates.forEach(dateInfo => {
+        let sum = 0;
+        for (const warehouseData of Object.values(currentData)) {
+          const dayData = warehouseData[dateInfo.full];
+          if (dayData) sum += dayData.value;
+        }
+        const td = document.createElement('td');
+        td.innerHTML = `<b>${sum}</b>`;
+        totalRow.appendChild(td);
+      });
+
+      tbody.appendChild(totalRow);
+      table.appendChild(tbody);
+    }
+
+    // Показать сообщение об отсутствии данных
+    function showNoData() {
+      const table = document.getElementById('slotTable');
+      table.innerHTML = `
+        <thead>
+          <tr>
+            <th>СКЛАД</th>
+            <th colspan="5">Нет данных</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td colspan="6" class="loading">Нет данных за выбранный период</td>
+          </tr>
+        </tbody>
+      `;
+    }
+
+    // Показать ошибку
+    function showError(message = 'Ошибка загрузки данных') {
+      const table = document.getElementById('slotTable');
+      table.innerHTML = `
+        <thead>
+          <tr>
+            <th>СКЛАД</th>
+            <th colspan="5">Ошибка</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td colspan="6" class="loading">${message}</td>
+          </tr>
+        </tbody>
+      `;
+    }
+
+    // Обновление аналитики
+    function updateAnalytics() {
+      updateDescription();
+      loadAnalytics();
+    }
+
+    // Инициализация
+    document.addEventListener('DOMContentLoaded', () => {
+      setupToggleHandlers();
+      updateAnalytics();
+    });
+
+    // Функция для возврата на главную страницу
+    function goBack() {
+      if (userId) {
+        window.location.href = `/webapp/?user_id=${userId}`;
+      } else {
+        window.location.href = '/webapp/';
+      }
+    }
+
+    // Делаем функцию глобальной
+    window.goBack = goBack;
+  </script>
+
+</body>
+</html> 

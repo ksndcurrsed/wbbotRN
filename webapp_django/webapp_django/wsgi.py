@@ -1,0 +1,24 @@
+"""
+WSGI config for webapp_django project.
+
+It exposes the WSGI callable as a module-level variable named ``application``.
+
+For more information on this file, see
+https://docs.djangoproject.com/en/5.2/howto/deployment/wsgi/
+"""
+
+import os
+import sys
+
+print("🔍 DEBUG: WSGI.PY ЗАГРУЖЕН!")
+print("🔍 DEBUG: Python path:", sys.path)
+print("🔍 DEBUG: Current working directory:", os.getcwd())
+
+from django.core.wsgi import get_wsgi_application
+
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'webapp_django.settings')
+print("🔍 DEBUG: DJANGO_SETTINGS_MODULE установлен:", os.environ.get('DJANGO_SETTINGS_MODULE'))
+
+print("🔍 DEBUG: Создаем WSGI приложение...")
+application = get_wsgi_application()
+print("🔍 DEBUG: WSGI приложение создано:", application)

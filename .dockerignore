@@ -1,0 +1,38 @@
+# Корневой .dockerignore
+.git
+.gitignore
+README.md
+docker-compose.yml
+.env
+.env.*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+
+# Virtual environments
+venv/
+env/
+.venv/
+.env/
+
+# Logs
+*.log
+
+# Documentation
+*.md
+instruction.pdf 

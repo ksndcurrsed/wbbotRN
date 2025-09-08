@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Статистика перераспределений</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--tg-theme-bg-color, #f6f7f9);
+      color: var(--tg-theme-text-color, #222);
+    }
+
+    .container {
+      max-width: 800px;
+      margin: auto;
+      padding: 16px;
+      background-color: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.05);
+    }
+
+    .header h1 {
+      font-size: 20px;
+      margin-bottom: 8px;
+      text-align: center;
+    }
+
+    .date-nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 8px;
+    }
+
+    .date-nav button {
+      background: none;
+      border: none;
+      font-size: 20px;
+      cursor: pointer;
+      color: #1c7ed6;
+      padding: 8px;
+      border-radius: 4px;
+      transition: background-color 0.2s;
+    }
+
+    .date-nav button:hover {
+      background-color: #f1f3f5;
+    }
+
+    #weekRange {
+      margin: 0 12px;
+      font-weight: bold;
+      min-width: 200px;
+      text-align: center;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      color: #666;
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    .summary {
+      display: flex;
+      justify-content: space-around;
+      margin-bottom: 16px;
+      gap: 16px;
+    }
+
+    .summary-item {
+      text-align: center;
+      flex: 1;
+    }
+
+    .count {
+      font-size: 20px;
+      font-weight: bold;
+      display: block;
+    }
+
+    .count.blue {
+      color: #1c7ed6;
+    }
+
+    .count.green {
+      color: #2b8a3e;
+    }
+
+    .table-container {
+      overflow-x: auto;
+      margin-bottom: 16px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      min-width: 600px;
+    }
+
+    thead {
+      background-color: #f1f3f5;
+    }
+
+    th, td {
+      padding: 8px;
+      text-align: center;
+      border-bottom: 1px solid #dee2e6;
+      border-right: 1px solid #dee2e6;
+    }
+
+    th:first-child, td:first-child {
+      text-align: left;
+      font-weight: bold;
+      background-color: #f8f9fa;
+      position: sticky;
+      left: 0;
+      z-index: 1;
+    }
+
+    td {
+      white-space: nowrap;
+    }
+
+    .footer-note {
+      font-size: 12px;
+      text-align: center;
+      margin-top: 12px;
+      color: #555;
+    }
+
+    .blue {
+      color: #1c7ed6;
+    }
+
+    .green {
+      color: #2b8a3e;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 20px;
+      color: #666;
+    }
+
+    .diagonal-cell {
+      background-color: #e9ecef;
+      color: #6c757d;
+    }
+
+    @media (max-width: 768px) {
+      .container {
+        margin: 8px;
+        padding: 12px;
+      }
+
+      .summary {
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .count {
+        font-size: 18px;
+      }
+
+      table {
+        font-size: 12px;
+        min-width: 500px;
+      }
+
+      th, td {
+        padding: 6px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+        <h1 style="margin: 0;">Статистика перераспределений</h1>
+        <button onclick="goBack()" style="background: none; border: none; color: var(--tg-theme-text-color, #222); cursor: pointer; font-size: 16px;">← Назад</button>
+      </div>
+      <div class="date-nav">
+        <button id="prevWeek">&#8592;</button>
+        <span id="weekRange">Загрузка...</span>
+        <button id="nextWeek">&#8594;</button>
+      </div>
+      <p class="subtitle">Исполненные заявки на перемещение между складами за выбранную неделю</p>
+    </header>
+
+    <div class="summary">
+      <div class="summary-item">
+        <span class="count blue" id="totalRequests">–</span>
+        <span>Всего заявок</span>
+      </div>
+      <div class="summary-item">
+        <span class="count green" id="totalItems">–</span>
+        <span>Всего товаров</span>
+            </div>
+                </div>
+                
+    <div class="table-container">
+      <table id="statsTable">
+                                <thead>
+                                    <tr>
+            <th>ОТКУДА \ КУДА</th>
+            <th colspan="10" class="loading">Загрузка данных...</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+            <td colspan="11" class="loading">Загрузка статистики перераспределений...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+    <p class="footer-note">В ячейках: <span class="blue">количество заявок</span> / <span class="green">количество товаров</span></p>
+                </div>
+                
+  <script>
+    const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+    if (tg && tg.ready) tg.ready();
+
+    // userId из Telegram, URL или server-side контекста
+    let userId = null;
+    if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+      userId = tg.initDataUnsafe.user.id;
+    } else {
+      const urlParams = new URLSearchParams(window.location.search);
+      userId = urlParams.get('user_id') || '{{ user_id|default:"" }}';
+    }
+
+    let currentWeekOffset = 0;
+
+    // Форматирование даты
+    function formatDate(date) {
+      const d = new Date(date);
+      const day = String(d.getDate()).padStart(2, '0');
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const year = d.getFullYear();
+      return `${day}.${month}.${year}`;
+    }
+
+    // Получение диапазона недели
+    function getWeekRange(offset) {
+      const today = new Date();
+      const currentDay = today.getDay();
+      const monday = new Date(today);
+      
+      // Устанавливаем понедельник текущей недели
+      monday.setDate(today.getDate() - currentDay + 1 + offset * 7);
+      
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+
+      return `${formatDate(monday)} - ${formatDate(sunday)}`;
+    }
+
+    // Загрузка данных перераспределений
+    async function loadRedistributionData(offset) {
+      try {
+        const base = `/webapp/api/redistribution/?week_offset=${offset}`;
+        const url = userId ? `${base}&user_id=${userId}` : base;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.warehouses && data.matrix) {
+          return {
+            range: data.range || getWeekRange(offset),
+            totalRequests: data.total_requests || 0,
+            totalItems: data.total_items || 0,
+            warehouses: data.warehouses,
+            matrix: data.matrix
+          };
+        } else {
+          return getEmptyData(offset);
+        }
+      } catch (error) {
+        console.error('Ошибка загрузки данных перераспределений:', error);
+        return getEmptyData(offset);
+      }
+    }
+
+    // Пустые данные
+    function getEmptyData(offset) {
+      return {
+        range: getWeekRange(offset),
+        totalRequests: 0,
+        totalItems: 0,
+        warehouses: [],
+        matrix: {}
+      };
+    }
+
+    // Отрисовка таблицы
+    function renderTable(data) {
+      document.getElementById('weekRange').textContent = data.range;
+      document.getElementById('totalRequests').textContent = data.totalRequests;
+      document.getElementById('totalItems').textContent = data.totalItems;
+
+      const table = document.getElementById('statsTable');
+      table.innerHTML = '';
+
+      // Заголовок
+      const thead = document.createElement('thead');
+      const headerRow = document.createElement('tr');
+
+      const thCorner = document.createElement('th');
+      thCorner.textContent = 'ОТКУДА \\ КУДА';
+      headerRow.appendChild(thCorner);
+
+      // Добавляем заголовки для каждого склада
+      data.warehouses.forEach(warehouse => {
+        const th = document.createElement('th');
+        th.textContent = warehouse;
+        headerRow.appendChild(th);
+      });
+
+      thead.appendChild(headerRow);
+      table.appendChild(thead);
+
+      // Тело таблицы
+      const tbody = document.createElement('tbody');
+
+      if (data.warehouses.length === 0) {
+        const emptyRow = document.createElement('tr');
+        const emptyCell = document.createElement('td');
+        emptyCell.colSpan = 1;
+        emptyCell.textContent = 'Нет данных о складах';
+        emptyCell.className = 'loading';
+        emptyRow.appendChild(emptyCell);
+        tbody.appendChild(emptyRow);
+      } else {
+        // Строки для каждого склада
+        data.warehouses.forEach(fromWarehouse => {
+          const row = document.createElement('tr');
+          
+          // Первая колонка - название склада
+          const tdFrom = document.createElement('td');
+          tdFrom.textContent = fromWarehouse;
+          row.appendChild(tdFrom);
+
+          // Ячейки для каждого склада назначения
+          data.warehouses.forEach(toWarehouse => {
+            const td = document.createElement('td');
+            
+        if (fromWarehouse === toWarehouse) {
+              td.textContent = '—';
+              td.className = 'diagonal-cell';
+            } else {
+              const matrixKey = `${fromWarehouse}_${toWarehouse}`;
+              const cellData = data.matrix[matrixKey];
+              
+              if (cellData && (cellData.requests > 0 || cellData.items > 0)) {
+                td.innerHTML = `<span class="blue">${cellData.requests}</span> / <span class="green">${cellData.items}</span>`;
+              } else {
+                td.textContent = '0';
+              }
+            }
+            
+            row.appendChild(td);
+          });
+
+          tbody.appendChild(row);
+        });
+      }
+
+      table.appendChild(tbody);
+    }
+
+    // Обновление данных
+    async function updateData() {
+      const data = await loadRedistributionData(currentWeekOffset);
+      renderTable(data);
+    }
+
+    // Слушатели событий
+    document.getElementById('prevWeek').addEventListener('click', () => {
+      currentWeekOffset--;
+      updateData();
+    });
+
+    document.getElementById('nextWeek').addEventListener('click', () => {
+      currentWeekOffset++;
+      updateData();
+    });
+
+    // Первая загрузка
+    document.addEventListener('DOMContentLoaded', () => {
+      updateData();
+    });
+
+    function goBack() {
+      if (tg && tg.BackButton) {
+        tg.BackButton.show();
+      } else {
+        window.history.back();
+      }
+    }
+  </script>
+</body>
+</html> 

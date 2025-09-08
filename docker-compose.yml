@@ -1,0 +1,169 @@
+services:
+  # PostgreSQL база данных
+  postgres:
+    image: postgres:15-alpine
+    container_name: wbbot_postgres
+    environment:
+      POSTGRES_DB: bot_db
+      POSTGRES_USER: bot_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    ports:
+      - "127.0.0.1:5435:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bot_user -d bot_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - wbbot_internal
+
+  # Сервис для применения миграций
+  migrate:
+    build:
+      context: ./backend_telegram_bot
+      dockerfile: Dockerfile
+    container_name: wbbot_migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=bot_db
+      - DB_USER=bot_user
+      - DB_PASSWORD=${DB_PASSWORD}
+    command: alembic upgrade head
+    networks:
+      - wbbot_internal
+
+  # Сервис для заполнения складов
+  fill_warehouses:
+    build:
+      context: ./backend_telegram_bot
+      dockerfile: Dockerfile
+    container_name: wbbot_fill_warehouses
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      - WB_API_KEY=${WB_API_KEY}
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=bot_db
+      - DB_USER=bot_user
+      - DB_PASSWORD=${DB_PASSWORD}
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    command: python fill_warehouses.py
+    networks:
+      - wbbot_internal
+
+  # Telegram бот
+  telegram_bot:
+    build:
+      context: ./backend_telegram_bot
+      dockerfile: Dockerfile
+    container_name: wbbot_telegram
+    volumes:
+      - wb_sessions:/app/wb_sessions
+      - chrome_cache:/app/chrome_cache
+      - ./users:/app/users
+      - ./backend_telegram_bot/instruction.pdf:/app/instruction.pdf:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    shm_size: "2gb"
+    mem_limit: 5gb
+    cpus: "3"
+    environment:
+      - TELEGRAM_TOKEN=${TELEGRAM_TOKEN}
+      - TOCHKA_CLIENT_ID=${TOCHKA_CLIENT_ID}
+      - TOCHKA_TOKEN=${TOCHKA_TOKEN}
+      - WEBAPP_URL=https://${DOMAIN}/webapp
+      - WEBHOOK_URL=https://${DOMAIN}/webhook
+      - WB_API_KEY=${WB_API_KEY}
+      - DISPLAY=:99
+      - USE_XVFB=1
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=bot_db
+      - DB_USER=bot_user
+      - DB_PASSWORD=${DB_PASSWORD}
+      - PYTHONUNBUFFERED=1
+    command: >
+      sh -c "
+        Xvfb :99 -screen 0 1920x1080x24 &
+        python -u main.py
+      "
+    networks:
+      - wbbot_internal
+
+  # Django веб-приложение
+  webapp:
+    build:
+      context: ./webapp_django
+      dockerfile: Dockerfile
+    container_name: wbbot_webapp
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=bot_db
+      - DB_USER=bot_user
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DJANGO_SETTINGS_MODULE=webapp_django.settings
+      - ALLOWED_HOSTS=${DOMAIN},localhost,127.0.0.1
+      - DEBUG=False
+      - USERS_DIR=/app/users
+    ports:
+      - "127.0.0.1:8001:8001"  # Django webapp
+    volumes:
+      - ./users:/app/users:ro
+      - static_files:/app/staticfiles
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - wbbot_internal
+
+  # Webhook сервер для Точки
+  webhook_server:
+    build:
+      context: ./webhook_server
+      dockerfile: Dockerfile
+    container_name: wbbot_webhook
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=bot_db
+      - DB_USER=bot_user
+      - DB_PASSWORD=${DB_PASSWORD}
+      - TELEGRAM_TOKEN=${TELEGRAM_TOKEN}
+    ports:
+      - "127.0.0.1:8080:8080"  # Webhook server
+    depends_on:
+      - postgres
+      - telegram_bot
+    restart: unless-stopped
+    networks:
+      - wbbot_internal
+
+volumes:
+  postgres_data:
+    driver: local
+  wb_sessions:
+    driver: local
+  chrome_cache:
+    driver: local
+  static_files:
+    driver: local
+
+networks:
+  wbbot_internal:
+    driver: bridge

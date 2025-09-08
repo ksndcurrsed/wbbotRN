@@ -1,0 +1,313 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Заявки</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: sans-serif;
+    }
+
+    body {
+      background-color: #f4f4f4;
+    }
+
+    header {
+      background-color: #333;
+      color: white;
+      padding: 15px 20px;
+      font-size: 18px;
+    }
+
+    nav.submenu {
+      display: flex;
+      justify-content: center;
+      background-color: #ddd;
+      padding: 10px;
+      gap: 15px;
+    }
+
+    .submenu button {
+      background-color: white;
+      border: 1px solid #aaa;
+      padding: 8px 16px;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: background-color 0.2s;
+    }
+
+    .submenu button.active {
+      background-color: #ccc;
+      cursor: default;
+    }
+
+    .submenu button:hover:not(.active) {
+      background-color: #eee;
+    }
+
+    #requests-container {
+      padding: 20px;
+    }
+
+    .request-card {
+      background-color: white;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      padding: 15px;
+      margin-bottom: 15px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    }
+
+    .request-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .request-title {
+      font-weight: bold;
+      font-size: 16px;
+    }
+
+    .request-status {
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .status-pending {
+      background-color: #fff3cd;
+      color: #856404;
+    }
+
+    .status-success {
+      background-color: #d4edda;
+      color: #155724;
+    }
+
+    .status-failed {
+      background-color: #f8d7da;
+      color: #721c24;
+    }
+
+    .status-notified {
+      background-color: #d1ecf1;
+      color: #0c5460;
+    }
+
+    .request-details {
+      font-size: 14px;
+      color: #666;
+      line-height: 1.4;
+    }
+
+    .request-date {
+      font-size: 12px;
+      color: #999;
+      margin-top: 8px;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+    }
+
+    .no-requests {
+      text-align: center;
+      padding: 40px;
+      color: #666;
+    }
+
+    @media (max-width: 768px) {
+      nav.submenu {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      
+      .submenu button {
+        padding: 6px 12px;
+        font-size: 14px;
+      }
+      
+      #requests-container {
+        padding: 15px;
+      }
+    }
+  </style>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+
+  <header>
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+      <div>Главное меню</div>
+      <button onclick="goBack()" style="background: none; border: none; color: white; cursor: pointer; font-size: 16px;">← Назад</button>
+    </div>
+  </header>
+
+  <nav class="submenu">
+    <button class="submenu-btn active" data-type="current-search">Текущий Поиск</button>
+    <button class="submenu-btn" data-type="current-booking">Текущая Автобронь</button>
+    <button class="submenu-btn" data-type="archive-search">Архив Поиск</button>
+    <button class="submenu-btn" data-type="archive-booking">Архив Автобронь</button>
+  </nav>
+
+  <main id="requests-container">
+    <div class="loading">Загрузка заявок...</div>
+  </main>
+
+  <script>
+    const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : {};
+    if (tg.ready) tg.ready();
+    let userId = null;
+    if (tg.initDataUnsafe && tg.initDataUnsafe.user) {
+      userId = tg.initDataUnsafe.user.id;
+    } else {
+      const urlParams = new URLSearchParams(window.location.search);
+      userId = urlParams.get('user_id') || '{{ user_id|default:"" }}';
+    }
+    
+    const buttons = document.querySelectorAll('.submenu-btn');
+    const container = document.getElementById('requests-container');
+
+    // Функция для загрузки заявок
+    async function loadRequests(type) {
+      container.innerHTML = '<div class="loading">Загрузка заявок...</div>';
+      
+      try {
+        const url = userId ? `/webapp/api/requests/?type=${type}&user_id=${userId}` : `/webapp/api/requests/?type=${type}`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.requests && data.requests.length > 0) {
+          displayRequests(data.requests);
+        } else {
+          container.innerHTML = '<div class="no-requests">Заявок не найдено</div>';
+        }
+      } catch (error) {
+        console.error('Ошибка загрузки заявок:', error);
+        container.innerHTML = '<div class="no-requests">Ошибка загрузки данных</div>';
+      }
+    }
+
+    // Функция для отображения заявок
+    function displayRequests(requests) {
+      let html = '';
+      
+      requests.forEach(request => {
+        const statusClass = `status-${request.status}`;
+        const statusText = getStatusText(request.status);
+        const canStop = ['pending','searching','queued'].includes(request.status);
+        
+        html += `
+          <div class="request-card">
+            <div class="request-header">
+              <div class="request-title">${request.warehouse_name || 'Не указан'}</div>
+              <div class="request-status ${statusClass}">${statusText}</div>
+            </div>
+            <div class="request-details">
+              <div><strong>Тип:</strong> ${request.type}</div>
+              <div><strong>Склад:</strong> ${request.warehouse_name || 'Не указан'}</div>
+              ${request.supply_type ? `<div><strong>Тип поставки:</strong> ${request.supply_type}</div>` : ''}
+              ${request.coefficient ? `<div><strong>Коэффициент:</strong> ${request.coefficient}</div>` : ''}
+              ${request.date_choice ? `<div><strong>Дата:</strong> ${request.date_choice}</div>` : ''}
+              ${request.result_info ? `<div><strong>Результат:</strong> ${request.result_info}</div>` : ''}
+            </div>
+            <div class="request-date">
+              Создано: ${formatDate(request.created_at)}
+            </div>
+            ${canStop ? `<div style="margin-top:10px;"><button class="submenu btn-stop" data-id="${request.id}" data-kind="${request.type}">Остановить</button></div>` : ''}
+          </div>
+        `;
+      });
+      
+      container.innerHTML = html;
+
+      // Навешиваем обработчики на кнопки Остановить
+      document.querySelectorAll('.btn-stop').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-id');
+          const kind = btn.getAttribute('data-kind');
+          try {
+            const resp = await fetch(`/webapp/api/stop-request/?id=${id}&kind=${encodeURIComponent(kind)}&user_id=${userId}`, { method: 'POST' });
+            const data = await resp.json();
+            if (data && data.ok) {
+              // Обновляем текущий список
+              const activeBtn = document.querySelector('.submenu-btn.active');
+              const type = activeBtn ? activeBtn.getAttribute('data-type') : 'current-search';
+              await loadRequests(type);
+            } else {
+              console.error('Stop error', data);
+            }
+          } catch (e) {
+            console.error('Stop request failed', e);
+          }
+        });
+      });
+    }
+
+    // Функция для получения текста статуса
+    function getStatusText(status) {
+      const statusMap = {
+        'pending': 'В обработке',
+        'searching': 'В поиске',
+        'queued': 'В очереди',
+        'success': 'Успешно',
+        'completed': 'Завершено',
+        'failed': 'Ошибка',
+        'notified': 'Уведомлен'
+      };
+      return statusMap[status] || status;
+    }
+
+    // Функция для форматирования даты
+    function formatDate(dateString) {
+      const date = new Date(dateString);
+      return date.toLocaleString('ru-RU', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+
+    // Обработчики кнопок
+    buttons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        buttons.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        const type = btn.getAttribute('data-type');
+        loadRequests(type);
+      });
+    });
+
+    // Загружаем заявки при загрузке страницы
+    document.addEventListener('DOMContentLoaded', () => {
+      loadRequests('current-search');
+    });
+
+    // Функция для возврата на главную страницу
+    function goBack() {
+      if (userId) {
+        window.location.href = `/webapp/?user_id=${userId}`;
+      } else {
+        window.location.href = '/webapp/';
+      }
+    }
+
+    // Делаем функцию глобальной
+    window.goBack = goBack;
+  </script>
+
+</body>
+</html> 
