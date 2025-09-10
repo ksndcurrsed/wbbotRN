@@ -4,20 +4,19 @@ from models import User
 import json
 from datetime import datetime, timedelta
 
-async def save_wb_session(session: AsyncSession, telegram_id: int, phone: str, profile_path: str):
+async def save_wb_session(session: AsyncSession, telegram_id: int, phone: str):
     result = await session.execute(select(User).where(User.telegram_id == telegram_id))
     user = result.scalar_one_or_none()
     new_user_created = False
     if user:
         user.phone = phone
-        user.wb_session = {"profile_path": profile_path}
+        user.wb_session = {"status": "active_in_redis", "updated_at": datetime.utcnow().isoformat()}
         user.is_authorized = True
     else:
-        # Новый пользователь: даём тестовую подписку на 1 месяц и 3 автоброни
         user = User(
             telegram_id=telegram_id,
             phone=phone,
-            wb_session={"profile_path": profile_path},
+            wb_session={"status": "active_in_redis", "updated_at": datetime.utcnow().isoformat()},
             is_authorized=True,
             subscription_until=datetime.utcnow() + timedelta(days=30),
             autobron_count=3,
@@ -32,12 +31,12 @@ async def save_wb_session(session: AsyncSession, telegram_id: int, phone: str, p
         except Exception:
             pass
 
+
 async def get_wb_session(session: AsyncSession, telegram_id: int):
     result = await session.execute(select(User).where(User.telegram_id == telegram_id, User.is_authorized == True))
     user = result.scalar_one_or_none()
-    if user and user.wb_session and "profile_path" in user.wb_session:
-        return user.wb_session["profile_path"]
-    return None
+    return user is not None
+
 
 def set_cookies_and_localstorage_in_selenium(driver, cookies: list, local_storage: dict, url: str = "https://seller.wildberries.ru/"):
     """

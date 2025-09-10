@@ -130,30 +130,73 @@ class WildberriesAuthManager:
         except Exception as e:
             print(f"⚠️ Ошибка при разблокировке профиля Chrome: {e}")
 
-    def get_driver(self):
-        """Получает существующий драйвер или создает новый"""
+    async def get_driver(self):
         if self.driver:
             try:
                 self.driver.current_url
-                print(f"✅ Используем существующий Chrome драйвер для пользователя {self.user_id}")
+                print("Переиспользуем существующий драйвер для работы с черновиками.")
                 return self.driver
-            except Exception as e:
-                print(f"⚠️ Существующий драйвер не работает: {e}")
+            except Exception:
+                print("Существующий драйвер 'умер', создаем новый.")
                 self.driver = None
+
+        print(f"Создаем чистый драйвер и внедряем сессию для user_id={self.user_id}")
         
-        # Создаем новый драйвер
-        new_driver = self.create_driver()
-        if new_driver:
-            self.driver = new_driver
-            # Пытаемся восстановить сессию из бэкапа (cookies/localStorage)
+        from core.redis_client import get_redis
+        redis = await get_redis()
+        session_key = f"wb_session:{self.user_id}"
+        session_json = await redis.get(session_key)
+        
+        if not session_json:
+            print(f"Сессия для user_id={self.user_id} не найдена в Redis.")
+            # Фолбэк для первичной авторизации: открываем страницу логина без падения
+            self.create_driver()
+            if not self.driver:
+                raise Exception("Не удалось создать Chrome драйвер для авторизации.")
             try:
-                self.restore_session_from_backup()
-            except Exception as _e_rest:
-                print(f"⚠️ Не удалось восстановить сессию из бэкапа: {_e_rest}")
+                self.driver.get("https://seller-auth.wildberries.ru/")
+            except Exception:
+                pass
+            await asyncio.sleep(2)
             return self.driver
-        else:
-            print("❌ Не удалось создать новый драйвер")
-            return None
+            
+        session_data = json.loads(session_json)
+        cookies = session_data.get("cookies", [])
+        local_storage = session_data.get("localStorage", {})
+        
+        clean_driver = self.create_driver()
+        if not clean_driver:
+            raise Exception("Не удалось создать чистый Chrome драйвер для работы с черновиками.")
+
+        print("💉 DRAFTS: Внедряем сессию в чистый браузер...")
+        clean_driver.get("https://seller.wildberries.ru/login/ru") 
+        await asyncio.sleep(2)
+
+        if local_storage:
+            for key, value in local_storage.items():
+                clean_driver.execute_script(f"window.localStorage.setItem(arguments[0], arguments[1]);", key, value)
+        
+        for cookie in cookies:
+            if 'expiry' in cookie: cookie['expiry'] = int(cookie['expiry'])
+            if 'sameSite' not in cookie or cookie['sameSite'] not in ["Strict", "Lax", "None"]: cookie.pop('sameSite', None)
+            try:
+                clean_driver.add_cookie(cookie)
+            except Exception as e:
+                print(f"Не удалось добавить куки: {cookie}. Ошибка: {e}")
+        
+        clean_driver.refresh()
+        await asyncio.sleep(3)
+
+        current_url = clean_driver.current_url
+        if "login" in current_url or "auth" in current_url:
+            clean_driver.save_screenshot(f"drafts_session_fail_{self.user_id}.png")
+            clean_driver.quit()
+            raise Exception("Внедрение сессии не удалось, сайт перенаправил на страницу логина.")
+
+        print("Драйвер с валидной сессией готов.")
+        self.driver = clean_driver
+        return self.driver
+
     
     def create_driver(self):
         """Создает новый UC драйвер с постоянным профилем"""
@@ -422,7 +465,7 @@ class WildberriesAuthManager:
     async def check_existing_session(self):
         """Проверяет существующую сессию"""
         if not self.driver:
-            self.get_driver()
+            await self.get_driver()
         
         try:
             self.driver.get("https://seller-auth.wildberries.ru/")
@@ -448,7 +491,7 @@ class WildberriesAuthManager:
     async def start_auth_process(self, phone: str, telegram_message=None):
         """Начинает процесс авторизации"""
         if not self.driver:
-            self.get_driver()
+            await self.get_driver()
         
         # Флаг для отслеживания отправленных сообщений о блокировке
         block_message_sent = False
@@ -465,7 +508,7 @@ class WildberriesAuthManager:
                     except Exception:
                         pass
                     self.driver = None
-                    self.get_driver()
+                    await self.get_driver()
                     self.driver.get("https://seller-auth.wildberries.ru/")
                     await asyncio.sleep(3)
                 else:
@@ -737,30 +780,40 @@ class WildberriesAuthManager:
             return None
     
     async def complete_auth(self, sms_code: str, sms_inputs):
-        """Завершает авторизацию с SMS кодом"""
         try:
             sms_inputs[0].click()
             await asyncio.sleep(0.5)
             sms_inputs[0].send_keys(sms_code)
-            
-            # Ждем редиректа
+
             await asyncio.sleep(8)
-            
+
             current_url = self.driver.current_url
-            
-            # Проверяем успешность авторизации
+
             if "seller.wildberries.ru" in current_url and "login" not in current_url:
-                # Сохраняем дополнительные данные сессии
-                await self.save_additional_session_data()
-                # Запускаем keepalive
+                print(f"✅ Авторизация для user_id={self.user_id} успешна. Собираем сессию...")
+
+                session_data = await self.save_additional_session_data()
+
+                if not session_data.get('cookies') or not session_data.get('localStorage'):
+                    print("Не удалось собрать данные сессии (куки или localStorage).")
+                    return False
+
+                session_json = json.dumps(session_data)
+
+                from core.redis_client import get_redis
+                redis = await get_redis()
+                session_key = f"wb_session:{self.user_id}"
+                await redis.set(session_key, session_json, ex=timedelta(days=7))
+                print(f"Сессия для user_id={self.user_id} сохранена в Redis. Ключ: {session_key}")
+                
                 try:
                     await self.start_keepalive()
                 except Exception:
                     pass
                 return True
-            
+
             return False
-                
+
         except Exception as e:
             print(f"Ошибка завершения авторизации: {e}")
             return False
@@ -807,7 +860,7 @@ class WildberriesAuthManager:
                         await callback.message.edit_text("🔧 Инициализируем браузер...")
                     except:
                         pass
-                self.get_driver()
+                await self.get_driver()
             
             if not self.driver:
                 print("❌ Не удалось получить драйвер для получения профилей")
@@ -821,7 +874,7 @@ class WildberriesAuthManager:
                 print(f"❌ Драйвер не работает: {e}")
                 # Пробуем создать новый драйвер
                 self.driver = None
-                self.get_driver()
+                await self.get_driver()
                 if not self.driver:
                     return ["Ошибка получения профилей"]
             
@@ -989,7 +1042,7 @@ class WildberriesAuthManager:
         Наводит на чипс с текущим именем, ждет список и кликает по radio соответствующего поставщика.
         """
         if not self.driver:
-            self.get_driver()
+            await self.get_driver()
         from selenium.webdriver.common.action_chains import ActionChains
         # Убеждаемся, что мы на главной
         try:
@@ -1375,7 +1428,7 @@ async def input_sms(message: Message, state: FSMContext):
             session_data = await auth_manager.save_additional_session_data()
             
             async with async_session() as db_session:
-                await save_wb_session(db_session, telegram_id, phone, auth_manager.profile_path)
+                await save_wb_session(db_session, telegram_id, phone)
             
             await message.answer("✅ Авторизация успешна! Сессия сохранена.")
             await state.clear()
@@ -1589,7 +1642,7 @@ async def start_browser_command(message: Message):
     # Запускаем UC-драйвер с нужным профилем
     auth_manager = get_auth_manager(telegram_id)
     auth_manager.profile_path = profile_path
-    driver = auth_manager.get_driver()
+    driver = await auth_manager.get_driver()
     driver.get("https://seller.wildberries.ru/")
     await asyncio.sleep(3)
     current_url = driver.current_url

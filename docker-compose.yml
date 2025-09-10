@@ -21,6 +21,24 @@ services:
     networks:
       - wbbot_internal
 
+  # Redis кеш/хранилище сессий
+  redis:
+    image: redis:7-alpine
+    container_name: wbbot_redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - wbbot_internal
+
   # Сервис для применения миграций
   migrate:
     build:
@@ -77,12 +95,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
-    shm_size: "2gb"
-    mem_limit: 5gb
-    cpus: "3"
+    shm_size: "2gb"  # Увеличиваем shared memory для Chrome
+    mem_limit: 5gb   # Увеличиваем лимит памяти до 2GB
+    cpus: "3"      # Ограничиваем CPU для стабильности
     environment:
       - TELEGRAM_TOKEN=${TELEGRAM_TOKEN}
+      - BOT_TOKEN=${TELEGRAM_TOKEN}
       - TOCHKA_CLIENT_ID=${TOCHKA_CLIENT_ID}
       - TOCHKA_TOKEN=${TOCHKA_TOKEN}
       - WEBAPP_URL=https://${DOMAIN}/webapp
@@ -95,6 +116,8 @@ services:
       - DB_NAME=bot_db
       - DB_USER=bot_user
       - DB_PASSWORD=${DB_PASSWORD}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
       - PYTHONUNBUFFERED=1
     command: >
       sh -c "
@@ -156,6 +179,8 @@ services:
 
 volumes:
   postgres_data:
+    driver: local
+  redis_data:
     driver: local
   wb_sessions:
     driver: local

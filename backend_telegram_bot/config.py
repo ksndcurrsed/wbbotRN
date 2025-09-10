@@ -29,7 +29,7 @@ YOOKASSA_SECRET_KEY = config("YOOKASSA_SECRET_KEY", default="test_-MD6Hlj6k5uBNG
 TOCHKA_CLIENT_ID = config("TOCHKA_CLIENT_ID", default="dc2c393d57eb6272eb6a1d1512cd3d1e")
 TOCHKA_API_TOKEN = config("TOCHKA_API_TOKEN", default="eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJpc3MiOiIxNGE2N2QxMDIyZjA2Y2UxNTNmMjZmN2M2ZWQ4MmNmOSJ9.TUUKSph0mCpNfE8VlOhzpOmPH0YPKGl5sjEaDWawonlmYOhT8g-BTUDkeC_t-6E_SERNxkb2pfBWexo7-h-eDossTwbNY1rbWkPCI2YAJq-jM9egccI8DB1KwSA6qDVlDcfxU768TE_wjRPsi8OjpWD7sTa560z1tGKEqzC71LJw4rFPthrJ-K63NLklz4qmFGMKP4rAXIu0acvqINfFRc8mVgmjtxNEnLQuSZbEtFYiDL1aWJitGn65WYKWHLMzpnDgn2mvLIvlA-U_RabyIGqN02zMOipUbrSTcnEndxbV59no6zLIiXlAIWxsNtKjfPY9zSXYqLzfFpC8B7sS3fv35ZpyBxNBwOMVfFfI9eZWjtfs5ycXBq00nUtLJLE_h1-M7dWMvClQJ4MiOEoImvL_UMuZvX3LeaXJqB20xf77x6R2_xCIenhAPpS7W3ONMwUiPhwBwSkKhDSU30vB-axsy0x-u0BZrXH0LScw8wZnf2FbTZWkhWYJK9OI5hDx")
 TOCHKA_CUSTOMER_CODE = config("TOCHKA_CUSTOMER_CODE", default="302601473")
-TOCHKA_WEBHOOK_URL = config("TOCHKA_WEBHOOK_URL")
+TOCHKA_WEBHOOK_URL = config("TOCHKA_WEBHOOK_URL", default="https://00e833f9595d.ngrok-free.app")
 
 # Pricing Configuration
 SUBSCRIPTION_PRICE = config("SUBSCRIPTION_PRICE", default=1000, cast=int)
@@ -44,6 +44,10 @@ AUTOBOOK_PRICES = {
 
 # Wildberries API Configuration
 WB_API_KEY = config("WB_API_KEY")
+
+# Redis Configuration
+REDIS_HOST = config('REDIS_HOST', 'localhost')
+REDIS_PORT = config('REDIS_PORT', 6379, cast=int)
 
 # Web App Configuration  
 WEBAPP_URL = config("WEBAPP_URL", default="http://localhost:8001/webapp/")
